@@ -1,0 +1,179 @@
+Autoria Clone – Backend API
+Це серверна частина навчального проєкту, що імітує платформу з оголошеннями про продаж автомобілів. Реалізовано згідно з вимогами КР: реєстрація, ролі, бренди, моделі, оголошення, перевірка матів, модерація менеджером, статистика переглядів і конвертація валют. Додатково реалізовано оновлення JWT-токенів (refresh), logout та валідацію запитів через Joi у middleware.
+
+Технології: Node.js 20, TypeScript, Express, MongoDB + Mongoose, JWT (access + refresh tokens), Joi, Docker.
+
+Структура проекту:
+src/controllers – контролери (приймають HTTP-запити, викликають сервіси)
+src/services – бізнес-логіка (реєстрація, логін, створення/редагування оголошень, конвертація валют, статистика тощо)
+src/repositories – робота з БД (MongoDB через Mongoose)
+src/models – схеми Mongoose (User, Brand, CarModel, Ad, AdView, BrandRequest)
+src/middlewares – авторизація, ролі, валідація (Joi), глобальний обробник помилок
+src/routers – маршрути API, розбиті по модулях (auth, brands, ads, manager)
+src/enums – константи (ролі, типи акаунтів, статус оголошення, валюта)
+src/validations – Joi-схеми для валідації запитів
+src/main.ts – точка входу (створення Express-додатку, підключення MongoDB, реєстрація роутів та error middleware)
+
+Запуск локально:
+
+Встановити залежності:
+npm install
+
+Створити файл .env з параметрами:
+PORT=3000
+MONGO_URI=mongodb://localhost:27017/autoria-new
+JWT_ACCESS_SECRET=your-secret
+JWT_REFRESH_SECRET=your-secret
+
+Запуск у режимі розробки:
+npm run start:dev
+
+Docker:
+– Dockerfile містить інструкції для збірки Node.js сервера (копіювання package.json, встановлення залежностей, запуск build/start).
+– docker-compose.yml запускає сервер і MongoDB у контейнерах, з’єднаних в одну мережу.
+– Команда запуску:
+docker-compose up --build
+
+API документація:
+
+AUTH
+POST /api/auth/register – реєстрація нового користувача (email, пароль, ім’я). Валідація через Joi (email, мінімальна довжина паролю тощо).
+POST /api/auth/login – вхід, повертає пару accessToken + refreshToken. Валідація через Joi.
+GET /api/auth/me – поточний користувач (дані з access token), захищений маршрут.
+POST /api/auth/make-me-admin – тестове встановлення ролі ADMIN для поточного користувача (для розробки).
+GET /api/auth/users – список користувачів (тільки ADMIN, без паролів і refresh токенів).
+POST /api/auth/refresh – оновлення пари access/refresh токенів. Перевіряється валідність refresh token і те, що він збігається з тим, який збережений у БД (rotation).
+POST /api/auth/logout – вихід: очищає refresh token у БД для поточного користувача, після цього старий refresh token більше не працює.
+
+Brands & Models
+POST /api/brands – створити бренд (ADMIN). Наприклад: TOYOTA, BMW, HONDA.
+GET /api/brands – отримати всі бренди з бази даних, відсортовані за назвою.
+POST /api/brands/:brandId/models – створити модель для бренду (наприклад, для TOYOTA → CAMRY, COROLLA).
+GET /api/brands/:brandId/models – отримати всі моделі вказаного бренду.
+POST /api/brands/request-missing – запит на додавання бренду/моделі. Будь-який залогінений SELLER може відправити назву бренду, якого немає в списку. На бекенді:
+– перевірка, що такого бренду ще немає в Brand;
+– перевірка, що аналогічний запит ще не в статусі PENDING;
+– створення запису BrandRequest (name, comment, requestedByUserId, requestedByEmail, статус PENDING).
+
+Ads
+POST /api/ads – створити оголошення (тільки SELLER з валідним accessToken).
+• BASIC користувач може мати тільки 1 активне оголошення (перевірка в adRepository.countActiveAdsBySeller).
+• виконується проста перевірка матів у title + description → статус встановлюється як ACTIVE або REQUIRES_REVIEW, лічильник profanityCheckAttempts.
+• автоматичне збереження ціни у USD, EUR, UAH за курсами MOCK_PRIVATBANK (exchangeRateService):
+– priceOriginalValue, priceOriginalCurrency – те, що ввів користувач
+– priceUSD, priceEUR, priceUAH – перерахунок у всі 3 валюти на момент створення оголошення
+– exchangeRateSource, exchangeRateDate – метадані про курс.
+
+GET /api/ads/my – особисті оголошення поточного SELLER (id, title, status, ціна, локація, дата створення).
+PATCH /api/ads/:id – редагування тексту оголошення (title/description) з перевіркою матів:
+• тільки власник оголошення може редагувати;
+• при кожному редагуванні текст повторно перевіряється на мати;
+• якщо мати знайдені – збільшується profanityCheckAttempts;
+• після досягнення maxProfanityAttempts (наприклад, 3) оголошення стає INACTIVE і має бути переглянуте менеджером.
+GET /api/ads/:id/view – публічний перегляд (без авторизації):
+• інкрементує totalViews в Ad;
+• створює запис AdView (для статистики).
+GET /api/ads/:id/stats – статистика для одного оголошення (тільки для SELLER з типом акаунта PREMIUM):
+• totalViews – загальна кількість переглядів;
+• viewsToday – перегляди за сьогодні;
+• viewsLast7Days – перегляди за останні 7 днів;
+• viewsLast30Days – перегляди за останні 30 днів;
+• regionAveragePrice – середня ціна схожих оголошень (той самий бренд + модель + регіон);
+• countryAveragePrice – середня ціна схожих оголошень по всій країні.
+
+Manager
+GET /api/manager/needs-review – список оголошень, які потребують перевірки менеджером (наприклад, статус REQUIRES_REVIEW).
+PATCH /api/manager/ads/:id/approve – менеджер схвалює оголошення: статус змінюється на ACTIVE, profanityCheckAttempts може обнулюватись або залишатися для історії.
+PATCH /api/manager/ads/:id/reject – менеджер відхиляє оголошення: статус змінюється на INACTIVE (оголошення не показується в публічному списку).
+
+Обробка валют:
+Для кожного оголошення система зберігає:
+– priceOriginalValue, priceOriginalCurrency – вихідна ціна, введена користувачем;
+– priceUSD, priceEUR, priceUAH – конвертація у 3 валюти на момент створення оголошення;
+Конверсія робиться через exchangeRateService (джерело MOCK_PRIVATBANK, курс умовний і фіксований всередині сервісу), що імітує роботу з API Приватбанку.
+
+Ролі та типи акаунтів:
+SELLER + BASIC (AccountType.BASIC) – тільки 1 активне оголошення, без детальної статистики.
+SELLER + PREMIUM (AccountType.PREMIUM) – необмежена кількість оголошень + доступ до /api/ads/:id/stats.
+MANAGER (UserRole.MANAGER) – модерація оголошень, перегляд списку тих, що потребують перевірки, approve/reject.
+ADMIN (UserRole.ADMIN) – управління брендами, технічні маршрути (наприклад, список користувачів).
+
+Валідація запитів (Joi + middleware):
+– Валідація винесена в окремі Joi-схеми в папці src/validations (auth.validation.ts, brand.validation.ts, ad.validation.ts).
+– Для перевірки тіла запиту використовується middleware validateBody(schema), що:
+• виконує schema.validate(req.body, { abortEarly: false, stripUnknown: true });
+• у разі помилки повертає 400 з повідомленням "Validation error: ...";
+• у разі успіху замінює req.body на провалідовані дані.
+– Joi використовується для:
+• /api/auth/register, /api/auth/login, /api/auth/refresh;
+• /api/brands (створення бренду);
+• /api/ads (створення оголошення, редагування тексту оголошення).
+
+Глобальна обробка помилок:
+– Реалізована через middleware error.middleware.ts, який перехоплює ApiError і будь-які інші помилки, повертає JSON-структуру:
+{ success: false, message: '...' }
+– Це дозволяє мати єдиний формат відповіді для всіх помилок.
+
+Статистика оголошень (Premium):
+• total views – загальна кількість переглядів оголошення;
+• views today – перегляди за поточний день;
+• views last 7 days – перегляди за останні 7 днів;
+• views last 30 days – перегляди за останні 30 днів;
+• середня ціна по регіону для схожих оголошень;
+• середня ціна по країні для схожих оголошень.
+
+Test users:
+
+        {
+            "id": "692de53f697e1fa81d15b8df",
+            "email": "newuser1@example.com",
+            "name": "Seller One",
+            "role": "ADMIN",
+            "accountType": "BASIC"
+        },
+        {
+            "id": "692de5f3697e1fa81d15b8e5",
+            "email": "seller1@example.com",
+            "name": "Seller One",
+            "role": "SELLER",
+            "accountType": "PREMIUM"
+        },
+        {
+            "id": "692de645697e1fa81d15b8e8",
+            "email": "seller2@example.com",
+            "name": "Seller Two",
+            "role": "MANAGER",
+            "accountType": "BASIC"
+        },
+        {
+            "id": "692de663697e1fa81d15b8eb",
+            "email": "seller3@example.com",
+            "name": "Seller Three",
+            "role": "SELLER",
+            "accountType": "BASIC"
+        },
+        {
+            "id": "692de677697e1fa81d15b8ee",
+            "email": "seller4@example.com",
+            "name": "Seller Four",
+            "role": "SELLER",
+            "accountType": "BASIC"
+        },
+        {
+            "id": "692de68c697e1fa81d15b8f1",
+            "email": "seller5@example.com",
+            "name": "Seller Five",
+            "role": "SELLER",
+            "accountType": "BASIC"
+        },
+        {
+            "id": "692de69e697e1fa81d15b8f4",
+            "email": "seller6@example.com",
+            "name": "Seller Six",
+            "role": "SELLER",
+            "accountType": "BASIC"
+        }
+
+
+
+
