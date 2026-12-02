@@ -1,4 +1,3 @@
-version: "3.9"
 
 services:
   db:
@@ -20,13 +19,8 @@ services:
       - db
     env_file:
       - .env
-    # если в .env:
-    # PORT=3000
-    # MONGO_URI=mongodb://db:27017/autoria-new
-    # JWT_ACCESS_SECRET=...
-    # JWT_REFRESH_SECRET=...
     ports:
-      - "3000:3000" # снаружи 4000, внутри 3000 (чтобы не драться за 3000)
+      - "3000:3000"
 
 volumes:
   mongo_data:

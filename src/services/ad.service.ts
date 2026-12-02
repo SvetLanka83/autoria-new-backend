@@ -1,325 +1,357 @@
+import { Types } from 'mongoose';
+
+import { AccountType } from '../enums/account-type.enum';
+import { AdStatus } from '../enums/ad-status.enum';
+import { Currency } from '../enums/currency.enum';
+import { ApiError } from '../errors/api-error';
+import type { CreateAdDto, AdPrice } from '../interfaces/ad.interface';
 import { adRepository } from '../repositories/ad.repository';
 import { adViewRepository } from '../repositories/ad-view.repository';
-import { ApiError } from '../errors/api-error';
-import { Currency } from '../enums/currency.enum';
-import { AdStatus } from '../enums/ad-status.enum';
-import { AccountType } from '../enums/account-type.enum';
+import { brandRepository } from '../repositories/brand.repository';
 import { exchangeRateService } from './exchange-rate.service';
+import { emailService } from './email.service';
 
-// DTO for creating a new ad from request body.
-interface CreateAdDto {
-  title: string;
-  description: string;
-  brandId: string;
-  modelId: string;
-  locationRegion: string;
-  locationCity: string;
-  priceValue: number;
-  priceCurrency: Currency;
-}
+const MAX_PROFANITY_ATTEMPTS = 3;
 
 class AdService {
-  /**
-   * Create a new ad for a seller.
-   * - BASIC seller can have only one ACTIVE ad (according to requirements).
-   * - We perform a simple profanity check.
-   * - We calculate price in all currencies based on exchange rates (PrivatBank mock).
-   */
-  async createAdForSeller(params: {
+  // Keep the original price and convert it using current exchange rates.
+  private formatPrice(
+    ad: AdPrice,
+    exchange: Awaited<ReturnType<typeof exchangeRateService.getRates>>,
+  ) {
+    const convert = (currency: Currency): number => {
+      const value = exchangeRateService.convert(
+        ad.priceValue,
+        ad.priceCurrency,
+        currency,
+        exchange.rates,
+      );
+
+      return Math.round(value * 100) / 100;
+    };
+
+    return {
+      priceValue: ad.priceValue,
+      priceCurrency: ad.priceCurrency,
+      prices: {
+        USD: convert(Currency.USD),
+        EUR: convert(Currency.EUR),
+        UAH: convert(Currency.UAH),
+      },
+      exchangeRates: exchange.rates,
+      exchangeRateSource: exchange.source,
+      exchangeRateDate: exchange.date,
+    };
+  }
+
+  // Simple profanity filter for testing purposes.
+  private containsBadWords(text: string): boolean {
+    const badWords = [
+      'badword1',
+      'badword2',
+      'сука',
+      'блядь',
+      'блять',
+      'хуй',
+      'пизда',
+      'пиздец',
+      'ебать',
+      'їбати',
+      'fuck',
+      'shit',
+      'bitch',
+    ];
+
+    const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+
+    return words.some((word) => badWords.includes(word));
+  }
+
+  public async createAdForSeller(params: {
     sellerId: string;
     accountType: AccountType;
     dto: CreateAdDto;
   }) {
     const { sellerId, accountType, dto } = params;
 
-    // 1) BASIC account: only one ACTIVE ad is allowed
+    // BASIC sellers can have only one ad, regardless of its status.
     if (accountType === AccountType.BASIC) {
-      const activeCount = await adRepository.countActiveAdsBySeller(sellerId);
+      const adsCount = await adRepository.countAdsBySeller(sellerId);
 
-      if (activeCount >= 1) {
-        throw ApiError.badRequest(
-          'Basic account can have only one active ad. Upgrade to PREMIUM to create more ads.',
-        );
+      if (adsCount >= 1) {
+        throw ApiError.badRequest('Basic account can have only one ad');
       }
     }
 
-    // 2) Simple profanity check for title + description
-    const textToCheck = `${dto.title} ${dto.description}`.toLowerCase();
-    const containsBadWords = this.containsBadWords(textToCheck);
+    const brand = await brandRepository.findBrandById(dto.brandId);
 
-    const status = containsBadWords
-      ? AdStatus.REQUIRES_REVIEW
-      : AdStatus.ACTIVE;
+    if (!brand) {
+      throw ApiError.notFound('Brand not found');
+    }
 
-    const profanityCheckAttempts = containsBadWords ? 1 : 0;
+    const carModel = await brandRepository.findCarModelById(dto.modelId);
 
-    // 3) Get exchange rates (mocked PrivatBank service)
+    if (!carModel) {
+      throw ApiError.notFound('Car model not found');
+    }
+
+    if (carModel.brand.toString() !== dto.brandId) {
+      throw ApiError.badRequest(
+        'Selected car model does not belong to this brand',
+      );
+    }
+
+    const hasBadWords = this.containsBadWords(
+      `${dto.title} ${dto.description}`,
+    );
+
     const exchange = await exchangeRateService.getRates();
-    const rates = exchange.rates;
 
-    // 4) Calculate price in all three currencies based on the currency provided by the seller
-    const priceUSD = exchangeRateService.convert(
-      dto.priceValue,
-      dto.priceCurrency,
-      Currency.USD,
-      rates,
-    );
-
-    const priceEUR = exchangeRateService.convert(
-      dto.priceValue,
-      dto.priceCurrency,
-      Currency.EUR,
-      rates,
-    );
-
-    const priceUAH = exchangeRateService.convert(
-      dto.priceValue,
-      dto.priceCurrency,
-      Currency.UAH,
-      rates,
-    );
-
-    // 5) Create the ad in the database
     const ad = await adRepository.createAd({
-      // basic information
       title: dto.title,
       description: dto.description,
-
-      // relations
-      seller: sellerId as any,
-      brand: dto.brandId as any,
-      model: dto.modelId as any,
-
-      // location
+      contactPhone: dto.contactPhone,
+      seller: new Types.ObjectId(sellerId),
+      brand: new Types.ObjectId(dto.brandId),
+      model: new Types.ObjectId(dto.modelId),
       locationRegion: dto.locationRegion,
       locationCity: dto.locationCity,
-
-      // price entered by the seller (what user sees in UI)
       priceValue: dto.priceValue,
       priceCurrency: dto.priceCurrency,
-
-      // snapshot of original price (what user actually entered)
-      priceOriginalValue: dto.priceValue,
-      priceOriginalCurrency: dto.priceCurrency,
-
-      // price in all three currencies, calculated using exchange rates
-      priceUSD,
-      priceEUR,
-      priceUAH,
-
-      // metadata about exchange rate
-      exchangeRateSource: exchange.source, // e.g. 'MOCK_PRIVATBANK'
-      exchangeRateDate: exchange.date,
-
-      // moderation & statistics
-      status,
-      profanityCheckAttempts,
-      maxProfanityAttempts: 3,
+      status: hasBadWords ? AdStatus.REQUIRES_REVIEW : AdStatus.ACTIVE,
+      profanityCheckAttempts: 0,
       totalViews: 0,
     });
 
-    // 6) Return a simplified DTO for API response
     return {
-      id: ad._id.toString(),
-      title: ad.title,
-      description: ad.description,
-      sellerId: ad.seller.toString(),
-      brandId: ad.brand.toString(),
-      modelId: ad.model.toString(),
-      locationRegion: ad.locationRegion,
-      locationCity: ad.locationCity,
-      // main price
-      priceValue: ad.priceValue,
-      priceCurrency: ad.priceCurrency,
-      // extra price info (useful to show in UI or debug for KR)
-      priceOriginalValue: ad.priceOriginalValue,
-      priceOriginalCurrency: ad.priceOriginalCurrency,
-      priceUSD: ad.priceUSD,
-      priceEUR: ad.priceEUR,
-      priceUAH: ad.priceUAH,
-      exchangeRateSource: ad.exchangeRateSource,
-      exchangeRateDate: ad.exchangeRateDate,
-      status: ad.status,
+      success: true,
+      data: {
+        id: ad._id.toString(),
+        title: ad.title,
+        description: ad.description,
+        contactPhone: ad.contactPhone ?? null,
+        sellerId: ad.seller.toString(),
+        brandId: ad.brand.toString(),
+        modelId: ad.model.toString(),
+        locationRegion: ad.locationRegion,
+        locationCity: ad.locationCity,
+        ...this.formatPrice(ad, exchange),
+        status: ad.status,
+      },
     };
   }
 
-  /**
-   * Get all ads created by the given seller.
-   * Used for "My ads" page.
-   */
-  async getMyAds(sellerId: string) {
+  public async getMyAds(sellerId: string) {
     const ads = await adRepository.getAdsBySeller(sellerId);
 
-    return ads.map((ad) => ({
-      id: ad._id.toString(),
-      title: ad.title,
-      description: ad.description,
-      status: ad.status,
-      priceValue: ad.priceValue,
-      priceCurrency: ad.priceCurrency,
-      locationRegion: ad.locationRegion,
-      locationCity: ad.locationCity,
-      createdAt: ad.createdAt,
-    }));
+    if (ads.length === 0) {
+      return {
+        success: true,
+        data: [],
+      };
+    }
+
+    const exchange = await exchangeRateService.getRates();
+
+    return {
+      success: true,
+      data: ads.map((ad) => ({
+        id: ad._id.toString(),
+        title: ad.title,
+        description: ad.description,
+        contactPhone: ad.contactPhone ?? null,
+        status: ad.status,
+        ...this.formatPrice(ad, exchange),
+        locationRegion: ad.locationRegion,
+        locationCity: ad.locationCity,
+        createdAt: ad.createdAt,
+      })),
+    };
   }
 
-  /**
-   * Very simple profanity check (demo only).
-   * In a real system we would use a more advanced approach or external service.
-   */
-  private containsBadWords(text: string): boolean {
-    const badWords = ['badword1', 'badword2', 'мат', 'сука', 'блядь'];
+  public async getAllAds() {
+    const ads = await adRepository.getActiveAds();
 
-    return badWords.some((word) => text.includes(word));
+    if (ads.length === 0) {
+      return {
+        success: true,
+        data: [],
+      };
+    }
+
+    const exchange = await exchangeRateService.getRates();
+
+    return {
+      success: true,
+      data: ads.map((ad) => ({
+        id: ad._id.toString(),
+        title: ad.title,
+        description: ad.description,
+        contactPhone: ad.contactPhone ?? null,
+        sellerId: ad.seller.toString(),
+        brand: ad.brand,
+        model: ad.model,
+        locationRegion: ad.locationRegion,
+        locationCity: ad.locationCity,
+        ...this.formatPrice(ad, exchange),
+        status: ad.status,
+        createdAt: ad.createdAt,
+      })),
+    };
   }
 
-  /**
-   * Update only title/description of an ad created by the seller.
-   * - We apply profanity check.
-   * - We limit the number of bad attempts (max 3).
-   * - After 3 bad attempts the ad becomes INACTIVE and should be checked by a manager.
-   */
-  async updateAdTextForSeller(params: {
+  public async updateAdTextForSeller(params: {
     adId: string;
     sellerId: string;
     newTitle?: string;
     newDescription?: string;
+    newContactPhone?: string;
   }) {
-    const { adId, sellerId, newTitle, newDescription } = params;
+    const { adId, sellerId, newTitle, newDescription, newContactPhone } =
+      params;
 
-    // 1) Find ad
+    if (!Types.ObjectId.isValid(adId)) {
+      throw ApiError.badRequest('Invalid ad ID');
+    }
+
     const ad = await adRepository.findById(adId);
 
     if (!ad) {
       throw ApiError.notFound('Ad not found');
     }
 
-    // 2) Check ownership
     if (ad.seller.toString() !== sellerId) {
       throw ApiError.forbidden('You can edit only your own ads');
     }
 
-    // 3) Check if max attempts already reached and ad is inactive
-    if (
-      ad.profanityCheckAttempts >= ad.maxProfanityAttempts &&
-      ad.status === AdStatus.INACTIVE
-    ) {
-      throw ApiError.badRequest(
-        'You have reached the maximum number of edit attempts for this ad',
-      );
+    if (ad.status === AdStatus.INACTIVE) {
+      throw ApiError.badRequest('Inactive ads cannot be edited');
     }
 
-    const updatedTitle = newTitle ?? ad.title;
-    const updatedDescription = newDescription ?? ad.description;
+    const title = newTitle ?? ad.title;
+    const description = newDescription ?? ad.description;
 
-    // 4) Profanity check for updated text
-    const textToCheck = `${updatedTitle} ${updatedDescription}`.toLowerCase();
-    const containsBadWords = this.containsBadWords(textToCheck);
+    const isTextUpdate = newTitle !== undefined || newDescription !== undefined;
 
-    let newStatus = ad.status;
-    let newAttempts = ad.profanityCheckAttempts;
+    let attempts = ad.profanityCheckAttempts;
+    let status = ad.status;
 
-    if (containsBadWords) {
-      // Only bad attempts are counted
-      newAttempts += 1;
+    // Changing only the phone number does not trigger a profanity check.
+    if (isTextUpdate) {
+      const hasBadWords = this.containsBadWords(`${title} ${description}`);
 
-      if (newAttempts >= ad.maxProfanityAttempts) {
-        // After the 3rd bad attempt we make the ad INACTIVE
-        newStatus = AdStatus.INACTIVE;
+      attempts = hasBadWords ? ad.profanityCheckAttempts + 1 : 0;
 
-        // TODO: send email to manager about problematic ad
-        // For KR we keep this as a comment and describe it in documentation.
+      // Deactivate the ad after three failed correction attempts.
+      if (hasBadWords) {
+        status =
+          attempts >= MAX_PROFANITY_ATTEMPTS
+            ? AdStatus.INACTIVE
+            : AdStatus.REQUIRES_REVIEW;
       } else {
-        // Still under limit → requires review by manager
-        newStatus = AdStatus.REQUIRES_REVIEW;
+        status = AdStatus.ACTIVE;
       }
-    } else {
-      // If text is clean → ad becomes active
-      newStatus = AdStatus.ACTIVE;
     }
+
+    const exchange = await exchangeRateService.getRates();
 
     const updated = await adRepository.updateAd(adId, {
-      title: updatedTitle,
-      description: updatedDescription,
-      status: newStatus,
-      profanityCheckAttempts: newAttempts,
+      ...(isTextUpdate
+        ? {
+            title,
+            description,
+            status,
+            profanityCheckAttempts: attempts,
+          }
+        : {}),
+      ...(newContactPhone !== undefined
+        ? { contactPhone: newContactPhone }
+        : {}),
     });
 
     if (!updated) {
-      throw ApiError.notFound('Ad not found after update');
+      throw ApiError.notFound('Ad not found');
+    }
+
+    // Notify the manager without failing the saved update if email delivery fails.
+    if (
+      isTextUpdate &&
+      updated.status === AdStatus.INACTIVE &&
+      updated.profanityCheckAttempts >= MAX_PROFANITY_ATTEMPTS
+    ) {
+      try {
+        await emailService.sendAdModerationEmail(
+          updated._id.toString(),
+          updated.title,
+          sellerId,
+        );
+      } catch (error) {
+        console.error('Failed to send moderation email:', error);
+      }
     }
 
     return {
-      id: updated._id.toString(),
-      title: updated.title,
-      description: updated.description,
-      status: updated.status,
-      profanityCheckAttempts: updated.profanityCheckAttempts,
-      maxProfanityAttempts: updated.maxProfanityAttempts,
-      priceValue: updated.priceValue,
-      priceCurrency: updated.priceCurrency,
-      locationRegion: updated.locationRegion,
-      locationCity: updated.locationCity,
-      createdAt: updated.createdAt,
+      success: true,
+      data: {
+        id: updated._id.toString(),
+        title: updated.title,
+        description: updated.description,
+        contactPhone: updated.contactPhone ?? null,
+        status: updated.status,
+        profanityCheckAttempts: updated.profanityCheckAttempts,
+        ...this.formatPrice(updated, exchange),
+        locationRegion: updated.locationRegion,
+        locationCity: updated.locationCity,
+        createdAt: updated.createdAt,
+      },
     };
   }
 
-  /**
-   * Public view of ad:
-   * - increments totalViews
-   * - creates a view log (AdView) for later statistics
-   * - returns public ad data
-   */
-  async viewAd(adId: string) {
-    const ad = await adRepository.findById(adId);
+  public async viewAd(adId: string) {
+    if (!Types.ObjectId.isValid(adId)) {
+      throw ApiError.badRequest('Invalid ad ID');
+    }
 
-    if (!ad || ad.status !== AdStatus.ACTIVE) {
+    const ad = await adRepository.findPublicAdById(adId);
+
+    if (!ad) {
       throw ApiError.notFound('Ad not found or not active');
     }
 
-    // Increment total views.
+    const exchange = await exchangeRateService.getRates();
+
     const updatedAd = await adRepository.incrementViews(adId);
 
-    // Save view log for statistics.
+    if (!updatedAd) {
+      throw ApiError.notFound('Ad not found');
+    }
+
+    // Store individual views for daily, weekly and monthly statistics.
     await adViewRepository.createView(adId);
 
-    // Return public ad data.
     return {
-      id: updatedAd._id.toString(),
-      title: updatedAd.title,
-      description: updatedAd.description,
-      brandId: updatedAd.brand.toString(),
-      modelId: updatedAd.model.toString(),
-      locationRegion: updatedAd.locationRegion,
-      locationCity: updatedAd.locationCity,
-      priceValue: updatedAd.priceValue,
-      priceCurrency: updatedAd.priceCurrency,
-      status: updatedAd.status,
-      totalViews: updatedAd.totalViews,
-      createdAt: updatedAd.createdAt,
+      success: true,
+      data: {
+        id: updatedAd._id.toString(),
+        title: updatedAd.title,
+        description: updatedAd.description,
+        contactPhone: updatedAd.contactPhone ?? null,
+        brandId: updatedAd.brand.toString(),
+        modelId: updatedAd.model.toString(),
+        locationRegion: updatedAd.locationRegion,
+        locationCity: updatedAd.locationCity,
+        ...this.formatPrice(updatedAd, exchange),
+        status: updatedAd.status,
+        createdAt: updatedAd.createdAt,
+      },
     };
   }
 
-  /**
-   * Get ad statistics for seller (only for PREMIUM account).
-   * Returns:
-   * - total views
-   * - views today / last 7 days / last 30 days
-   * - average price for similar ads in the same region
-   * - average price for similar ads in the whole country
-   */
-  async getAdStatsForSeller(params: {
-    adId: string;
-    sellerId: string;
-    accountType: AccountType;
-  }) {
-    const { adId, sellerId, accountType } = params;
+  public async getAdStatsForSeller(params: { adId: string; sellerId: string }) {
+    const { adId, sellerId } = params;
 
-    // Only PREMIUM sellers can see statistics
-    if (accountType !== AccountType.PREMIUM) {
-      throw ApiError.forbidden(
-        'Premium account required to view ad statistics',
-      );
+    if (!Types.ObjectId.isValid(adId)) {
+      throw ApiError.badRequest('Invalid ad ID');
     }
 
     const ad = await adRepository.findById(adId);
@@ -328,76 +360,83 @@ class AdService {
       throw ApiError.notFound('Ad not found');
     }
 
-    // Only the ad owner can see stats
     if (ad.seller.toString() !== sellerId) {
       throw ApiError.forbidden('You can view statistics only for your ads');
     }
 
     const now = new Date();
 
-    // Start of today
     const startOfToday = new Date(now);
     startOfToday.setHours(0, 0, 0, 0);
 
-    // 7 days ago
     const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-    // 30 days ago (approx)
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
-    // Count views in different time ranges
-    const viewsToday = await adViewRepository.countViewsInRange(
-      adId,
-      startOfToday,
-      now,
+    // Run independent statistics queries in parallel.
+    const [viewsToday, viewsLast7Days, viewsLast30Days, regionAds, countryAds] =
+      await Promise.all([
+        adViewRepository.countViewsInRange(adId, startOfToday, now),
+        adViewRepository.countViewsInRange(adId, sevenDaysAgo, now),
+        adViewRepository.countViewsInRange(adId, thirtyDaysAgo, now),
+        adRepository.getActiveSimilarAdsInRegion(ad),
+        adRepository.getActiveSimilarAdsAllCountry(ad),
+      ]);
+
+    const exchange = await exchangeRateService.getRates();
+
+    const regionAveragePrice = this.calculateAveragePrice(
+      regionAds,
+      ad.priceCurrency,
+      exchange.rates,
     );
 
-    const viewsLast7Days = await adViewRepository.countViewsInRange(
-      adId,
-      sevenDaysAgo,
-      now,
+    const countryAveragePrice = this.calculateAveragePrice(
+      countryAds,
+      ad.priceCurrency,
+      exchange.rates,
     );
-
-    const viewsLast30Days = await adViewRepository.countViewsInRange(
-      adId,
-      thirtyDaysAgo,
-      now,
-    );
-
-    // Average prices for similar ads
-    const regionAds = await adRepository.getActiveSimilarAdsInRegion(ad);
-    const countryAds = await adRepository.getActiveSimilarAdsAllCountry(ad);
-
-    const regionAvg = this.calculateAveragePrice(regionAds);
-    const countryAvg = this.calculateAveragePrice(countryAds);
 
     return {
-      adId: ad._id.toString(),
-      title: ad.title,
-      status: ad.status,
-
-      totalViews: ad.totalViews,
-      viewsToday,
-      viewsLast7Days,
-      viewsLast30Days,
-
-      region: ad.locationRegion,
-      regionAveragePrice: regionAvg,
-      countryAveragePrice: countryAvg,
-      currency: ad.priceCurrency,
+      success: true,
+      data: {
+        adId: ad._id.toString(),
+        title: ad.title,
+        status: ad.status,
+        totalViews: ad.totalViews,
+        viewsToday,
+        viewsLast7Days,
+        viewsLast30Days,
+        region: ad.locationRegion,
+        regionAveragePrice,
+        countryAveragePrice,
+        currency: ad.priceCurrency,
+      },
     };
   }
 
-  /**
-   * Helper method to calculate average price from a list of ads.
-   */
-  private calculateAveragePrice(ads: any[]): number | null {
-    if (!ads || ads.length === 0) {
+  private calculateAveragePrice(
+    ads: AdPrice[],
+    targetCurrency: Currency,
+    rates: Awaited<ReturnType<typeof exchangeRateService.getRates>>['rates'],
+  ): number | null {
+    if (ads.length === 0) {
       return null;
     }
 
-    const sum = ads.reduce((acc, item) => acc + item.priceValue, 0);
-    return sum / ads.length;
+    // Convert all prices to the same currency before calculating the average.
+    const total = ads.reduce((sum, ad) => {
+      const convertedPrice = exchangeRateService.convert(
+        ad.priceValue,
+        ad.priceCurrency,
+        targetCurrency,
+        rates,
+      );
+
+      return sum + convertedPrice;
+    }, 0);
+
+    return Math.round((total / ads.length) * 100) / 100;
   }
 }
 

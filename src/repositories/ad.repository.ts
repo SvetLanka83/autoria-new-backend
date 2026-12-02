@@ -1,38 +1,107 @@
-import { AdModel } from '../models/ad.model';
 import { AdStatus } from '../enums/ad-status.enum';
+import { AdModel } from '../models/ad.model';
+import { UserModel } from '../models/user.model';
+
+type AdDocument = InstanceType<typeof AdModel>;
+type CreateAdData = ConstructorParameters<typeof AdModel>[0];
+
+type UpdateAdData = Partial<
+  Pick<
+    AdDocument,
+    | 'title'
+    | 'description'
+    | 'contactPhone'
+    | 'status'
+    | 'profanityCheckAttempts'
+  >
+>;
 
 class AdRepository {
-  // Create new ad document in DB
-  async createAd(data: any): Promise<any> {
-    const ad = new AdModel(data);
-    return ad.save();
+  async createAd(data: CreateAdData) {
+    return AdModel.create(data);
   }
 
-  // Get all ads for a given seller
-  async getAdsBySeller(sellerId: string): Promise<any[]> {
+  async getActiveAds() {
+    const ads = await AdModel.find({
+      status: AdStatus.ACTIVE,
+    })
+      .populate('brand', 'name')
+      .populate('model', 'name')
+      .sort({ createdAt: -1 })
+      .exec();
+
+    // Check sellers in one query to hide ads from blocked accounts.
+    const sellerIds = [...new Set(ads.map((ad) => ad.seller.toString()))];
+
+    const availableSellers = await UserModel.find({
+      _id: { $in: sellerIds },
+      isBlocked: { $ne: true },
+    })
+      .select('_id')
+      .lean()
+      .exec();
+
+    const availableSellerIds = new Set(
+      availableSellers.map((seller) => seller._id.toString()),
+    );
+
+    return ads.filter((ad) => availableSellerIds.has(ad.seller.toString()));
+  }
+
+  async getAllAds() {
+    return AdModel.find()
+      .populate('brand', 'name')
+      .populate('model', 'name')
+      .sort({ createdAt: -1 })
+      .exec();
+  }
+
+  async getAdsBySeller(sellerId: string) {
     return AdModel.find({ seller: sellerId }).sort({ createdAt: -1 }).exec();
   }
 
-  // Count active ads for seller (used for BASIC limit = 1)
-  async countActiveAdsBySeller(sellerId: string): Promise<number> {
+  async countAdsBySeller(sellerId: string): Promise<number> {
     return AdModel.countDocuments({
       seller: sellerId,
-      status: AdStatus.ACTIVE,
     }).exec();
   }
-  // Find ad by id
-  async findById(adId: string): Promise<any | null> {
+
+  async findById(adId: string) {
     return AdModel.findById(adId).exec();
   }
 
-  // Update ad by id and return updated document
-  async updateAd(adId: string, update: any): Promise<any | null> {
+  async findPublicAdById(adId: string) {
+    const ad = await AdModel.findOne({
+      _id: adId,
+      status: AdStatus.ACTIVE,
+    }).exec();
+
+    if (!ad) {
+      return null;
+    }
+
+    // Prevent direct access to ads from blocked sellers.
+    const seller = await UserModel.exists({
+      _id: ad.seller,
+      isBlocked: { $ne: true },
+    });
+
+    return seller ? ad : null;
+  }
+
+  async updateAd(adId: string, update: UpdateAdData) {
     return AdModel.findByIdAndUpdate(adId, update, {
-      new: true, // return updated document
+      new: true,
+      runValidators: true,
     }).exec();
   }
-  // Atomically increment totalViews.
-  async incrementViews(adId: string): Promise<any | null> {
+
+  async deleteAd(adId: string) {
+    return AdModel.findByIdAndDelete(adId).exec();
+  }
+
+  async incrementViews(adId: string) {
+    // Use an atomic increment to avoid losing simultaneous views.
     return AdModel.findByIdAndUpdate(
       adId,
       { $inc: { totalViews: 1 } },
@@ -40,8 +109,7 @@ class AdRepository {
     ).exec();
   }
 
-  // All ACTIVE ads with same brand & model in the same region.
-  async getActiveSimilarAdsInRegion(ad: any): Promise<any[]> {
+  async getActiveSimilarAdsInRegion(ad: AdDocument) {
     return AdModel.find({
       brand: ad.brand,
       model: ad.model,
@@ -50,20 +118,16 @@ class AdRepository {
     }).exec();
   }
 
-  // All ACTIVE ads with same brand & model in whole country (all regions).
-  async getActiveSimilarAdsAllCountry(ad: any): Promise<any[]> {
+  async getActiveSimilarAdsAllCountry(ad: AdDocument) {
     return AdModel.find({
       brand: ad.brand,
       model: ad.model,
       status: AdStatus.ACTIVE,
     }).exec();
   }
-  /**
-   * Returns all ads that require manager attention:
-   * - Ads with status REQUIRES_REVIEW
-   * - Ads marked INACTIVE due to reaching max profanity attempts (>= 3)
-   */
-  async getPendingForManager(): Promise<any[]> {
+
+  async getPendingForManager() {
+    // Include ads awaiting review and ads with three failed corrections.
     return AdModel.find({
       $or: [
         { status: AdStatus.REQUIRES_REVIEW },
@@ -77,4 +141,5 @@ class AdRepository {
       .exec();
   }
 }
+
 export const adRepository = new AdRepository();

@@ -2,16 +2,12 @@ import type { Request, Response, NextFunction } from 'express';
 import type Joi from 'joi';
 import { ApiError } from '../errors/api-error';
 
-/**
- * Generic middleware factory for validating req.body with Joi schema.
- * You can later extend it for params/query if needed.
- */
 export const validateBody =
   (schema: Joi.ObjectSchema) =>
-  (req: Request, res: Response, next: NextFunction) => {
+  (req: Request, _res: Response, next: NextFunction) => {
     const { error, value } = schema.validate(req.body, {
-      abortEarly: false, // collect all errors
-      stripUnknown: true, // remove unknown fields
+      abortEarly: false, // Collect all validation errors.
+      stripUnknown: true, // Remove unknown fields.
     });
 
     if (error) {
@@ -19,7 +15,6 @@ export const validateBody =
       return next(ApiError.badRequest(`Validation error: ${message}`));
     }
 
-    // override body with validated/cleaned value
     req.body = value;
     next();
   };

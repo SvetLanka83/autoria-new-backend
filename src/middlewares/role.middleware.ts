@@ -1,6 +1,6 @@
 import type { Response, NextFunction } from 'express';
 import { UserRole } from '../enums/role.enum';
-import type { AuthRequest } from '../types/auth-request.type';
+import type { AuthRequest } from '../interfaces/auth.interface';
 import { ApiError } from '../errors/api-error';
 import { rolePermissions } from '../configs/permissions.config';
 import { Permission } from '../enums/permission.enum';
@@ -8,7 +8,7 @@ import { Permission } from '../enums/permission.enum';
 // Checks if the current user has one of the allowed roles.
 export const requireRole =
   (...allowedRoles: UserRole[]) =>
-  (req: AuthRequest, res: Response, next: NextFunction) => {
+  (req: AuthRequest, _res: Response, next: NextFunction) => {
     if (!req.user) {
       throw ApiError.unauthorized('User is not authenticated');
     }
@@ -27,7 +27,7 @@ export const requireRole =
 // Checks if the current user has all required permissions.
 export const requirePermission =
   (...requiredPermissions: Permission[]) =>
-  (req: AuthRequest, res: Response, next: NextFunction) => {
+  (req: AuthRequest, _res: Response, next: NextFunction) => {
     if (!req.user) {
       throw ApiError.unauthorized('User is not authenticated');
     }

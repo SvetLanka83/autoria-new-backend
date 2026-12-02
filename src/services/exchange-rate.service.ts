@@ -7,27 +7,86 @@ interface ExchangeRatesResult {
   rates: Record<Currency, number>;
 }
 
-// In real-world we would call PrivatBank API here.
-// For KR we use static mock values but keep the structure flexible.
-class ExchangeRateService {
-  async getRates(): Promise<ExchangeRatesResult> {
-    // Представим, что это ответ от Приватбанка на сегодня.
-    const now = new Date();
+interface PrivatBankRate {
+  ccy: string;
+  base_ccy: string;
+  buy: string;
+  sale: string;
+}
 
-    return {
-      base: Currency.UAH,
-      date: now,
-      source: 'MOCK_PRIVATBANK',
-      rates: {
-        [Currency.UAH]: 1,
-        [Currency.USD]: 41, // 1 USD = 41 UAH
-        [Currency.EUR]: 45, // 1 EUR = 45 UAH
-      },
-    };
+// Cache exchange rates for 24 hours.
+const CACHE_DURATION = 24 * 60 * 60 * 1000;
+
+class ExchangeRateService {
+  private cachedRates: ExchangeRatesResult | null = null;
+
+  public async getRates(): Promise<ExchangeRatesResult> {
+    if (
+      this.cachedRates &&
+      Date.now() - this.cachedRates.date.getTime() < CACHE_DURATION
+    ) {
+      return this.cachedRates;
+    }
+
+    try {
+      const response = await fetch(
+        'https://api.privatbank.ua/p24api/pubinfo?exchange&coursid=5',
+      );
+
+      if (!response.ok) {
+        throw new Error('Failed to fetch exchange rates from PrivatBank');
+      }
+
+      const data = (await response.json()) as PrivatBankRate[];
+
+      const usd = data.find(
+        (item) => item.ccy === 'USD' && item.base_ccy === 'UAH',
+      );
+
+      const eur = data.find(
+        (item) => item.ccy === 'EUR' && item.base_ccy === 'UAH',
+      );
+
+      if (!usd || !eur) {
+        throw new Error('USD or EUR exchange rate is missing');
+      }
+
+      // Use the bank's selling rates for price conversion.
+      const usdRate = Number(usd.sale);
+      const eurRate = Number(eur.sale);
+
+      if (
+        !Number.isFinite(usdRate) ||
+        !Number.isFinite(eurRate) ||
+        usdRate <= 0 ||
+        eurRate <= 0
+      ) {
+        throw new Error('Invalid exchange rates received from PrivatBank');
+      }
+
+      this.cachedRates = {
+        base: Currency.UAH,
+        date: new Date(),
+        source: 'PRIVATBANK_API',
+        rates: {
+          [Currency.UAH]: 1,
+          [Currency.USD]: usdRate,
+          [Currency.EUR]: eurRate,
+        },
+      };
+
+      return this.cachedRates;
+    } catch (error) {
+      // Use the last available rates if the bank API is unavailable.
+      if (this.cachedRates) {
+        return this.cachedRates;
+      }
+
+      throw error;
+    }
   }
 
-  // Convert amount from one currency to another using given rates.
-  convert(
+  public convert(
     amount: number,
     from: Currency,
     to: Currency,
@@ -37,12 +96,10 @@ class ExchangeRateService {
       return amount;
     }
 
-    // All rates defined relative to UAH.
-    // Example: rates.USD = 41 => 1 USD = 41 UAH.
-    const amountInUAH = amount * rates[from]; // convert from "from" to UAH
-    const result = amountInUAH / rates[to]; // convert from UAH to "to"
+    // Use UAH as the base currency for all conversions.
+    const amountInUAH = amount * rates[from];
 
-    return result;
+    return amountInUAH / rates[to];
   }
 }
 

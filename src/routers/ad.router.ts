@@ -1,8 +1,11 @@
 import { Router } from 'express';
+
 import { adController } from '../controllers/ad.controller';
-import { authMiddleware } from '../middlewares/auth.middleware';
-import { requireRole } from '../middlewares/role.middleware';
+import { AccountType } from '../enums/account-type.enum';
 import { UserRole } from '../enums/role.enum';
+import { authMiddleware } from '../middlewares/auth.middleware';
+import { requireAccountType } from '../middlewares/account-type.middleware';
+import { requireRole } from '../middlewares/role.middleware';
 import { validateBody } from '../middlewares/validate.middleware';
 import {
   createAdSchema,
@@ -11,43 +14,39 @@ import {
 
 const adRouter = Router();
 
-// POST /api/ads  – create new ad (SELLER only)
+adRouter.get('/', adController.getAllAds);
+
+adRouter.get(
+  '/my',
+  authMiddleware,
+  requireRole(UserRole.SELLER),
+  adController.getMyAds,
+);
+
 adRouter.post(
   '/',
   authMiddleware,
   requireRole(UserRole.SELLER),
   validateBody(createAdSchema),
-  (req, res, next) => adController.createAd(req, res, next),
+  adController.createAd,
 );
 
-// GET /api/ads/my – get all ads for current seller
-adRouter.get(
-  '/my',
-  authMiddleware,
-  requireRole(UserRole.SELLER),
-  (req, res, next) => adController.getMyAds(req, res, next),
-);
-
-// PATCH /api/ads/:id – edit ad text
 adRouter.patch(
   '/:id',
   authMiddleware,
   requireRole(UserRole.SELLER),
   validateBody(updateAdTextSchema),
-  (req, res, next) => adController.updateAdText(req, res, next),
+  adController.updateAdText,
 );
 
-// Public view
-adRouter.get('/:id/view', (req, res, next) =>
-  adController.viewAd(req, res, next),
-);
+adRouter.get('/:id/view', adController.viewAd);
 
-// Stats
 adRouter.get(
   '/:id/stats',
   authMiddleware,
   requireRole(UserRole.SELLER),
-  (req, res, next) => adController.getAdStats(req, res, next),
+  requireAccountType(AccountType.PREMIUM),
+  adController.getAdStats,
 );
 
 export { adRouter };

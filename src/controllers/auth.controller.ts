@@ -1,24 +1,21 @@
-import type { Request, Response, NextFunction } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 
-import { ApiError } from '../errors/api-error';
+import type { AuthRequest } from '../interfaces/auth.interface';
 import { authService } from '../services/auth.service';
-import { AuthRequest } from '../types/auth-request.type';
 
 class AuthController {
   register = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { email, password, name } = req.body;
+      const { email, password, name, role } = req.body;
 
-      if (!email || !password || !name) {
-        throw ApiError.badRequest('Email, password and name are required');
-      }
+      const data = await authService.registerResponse(
+        email,
+        password,
+        name,
+        role,
+      );
 
-      const user = await authService.register(email, password, name);
-
-      return res.status(201).json({
-        success: true,
-        data: user,
-      });
+      return res.status(201).json(data);
     } catch (error) {
       next(error);
     }
@@ -28,60 +25,46 @@ class AuthController {
     try {
       const { email, password } = req.body;
 
-      if (!email || !password) {
-        throw ApiError.badRequest('Email and password are required');
-      }
+      const data = await authService.login(email, password);
 
-      const tokens = await authService.login(email, password);
-
-      return res.json({
-        success: true,
-        data: tokens,
-      });
+      return res.json(data);
     } catch (error) {
       next(error);
     }
   };
-  /**
-   * POST /api/auth/refresh
-   * Accepts { refreshToken } in body and returns new access/refresh tokens.
-   */
-  refreshTokens = async (req: Request, res: Response, next: NextFunction) => {
+
+  getMe = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-      const { refreshToken } = req.body;
+      const data = authService.getMe(req.user!);
 
-      if (!refreshToken) {
-        throw ApiError.badRequest('Refresh token is required');
-      }
-
-      const tokens = await authService.refreshTokens(refreshToken);
-
-      return res.json({
-        success: true,
-        data: tokens,
-      });
+      return res.json(data);
     } catch (error) {
       next(error);
     }
   };
 
-  /**
-   * POST /api/auth/logout
-   * Requires authenticated user (AuthRequest from authMiddleware).
-   * Clears refresh token for this user in DB.
-   */
+  refreshTokens = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const data = await authService.refreshTokens(
+        req.user!,
+        req.refreshToken!,
+      );
+
+      return res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   logout = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-      if (!req.user) {
-        throw ApiError.unauthorized('User is not authenticated');
-      }
+      const data = await authService.logout(req.user!.userId);
 
-      await authService.logout(req.user.userId);
-
-      return res.json({
-        success: true,
-        message: 'Logged out successfully',
-      });
+      return res.json(data);
     } catch (error) {
       next(error);
     }

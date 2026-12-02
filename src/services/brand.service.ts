@@ -1,103 +1,78 @@
 import { ApiError } from '../errors/api-error';
 import { brandRepository } from '../repositories/brand.repository';
-import { BrandRequestModel } from '../models/brand-request.model';
+import type { IBrand } from '../models/brand.model';
+import { emailService } from './email.service';
 
-// This service contains business logic for brands and car models.
 class BrandService {
-  // Create a single brand.
-  async createBrand(name: string, country?: string) {
+  private formatBrand(brand: IBrand) {
+    return {
+      id: brand._id.toString(),
+      name: brand.name,
+      country: brand.country,
+    };
+  }
+
+  public async createBrand(name: string, country?: string) {
     const existingBrand = await brandRepository.findBrandByName(name);
 
     if (existingBrand) {
       throw ApiError.badRequest('Brand with this name already exists');
     }
 
-    const brand = await brandRepository.createBrand({ name, country });
+    const brand = await brandRepository.createBrand({
+      name,
+      country,
+    });
 
     return {
-      id: brand._id.toString(),
-      name: brand.name,
-      country: brand.country,
+      success: true,
+      data: this.formatBrand(brand),
     };
   }
 
-  // Get all brands.
-  async getAllBrands() {
+  public async getAllBrands() {
     const brands = await brandRepository.getAllBrands();
 
-    return brands.map((brand) => ({
-      id: brand._id.toString(),
-      name: brand.name,
-      country: brand.country,
-    }));
-  }
-
-  // Get brand by id.
-  async getBrandById(id: string) {
-    const brand = await brandRepository.findBrandById(id);
-
-    if (!brand) {
-      throw ApiError.notFound('Brand not found');
-    }
-
     return {
-      id: brand._id.toString(),
-      name: brand.name,
-      country: brand.country,
+      success: true,
+      data: brands.map((brand) => this.formatBrand(brand)),
     };
   }
 
-  // Update brand.
-  async updateBrand(id: string, data: { name?: string; country?: string }) {
-    const updated = await brandRepository.updateBrand(id, data);
-
-    if (!updated) {
-      throw ApiError.notFound('Brand not found');
-    }
-
-    return {
-      id: updated._id.toString(),
-      name: updated.name,
-      country: updated.country,
-    };
-  }
-
-  // Delete brand.
-  async deleteBrand(id: string) {
-    const deleted = await brandRepository.deleteBrand(id);
-
-    if (!deleted) {
-      throw ApiError.notFound('Brand not found');
-    }
-
-    return {
-      id: deleted._id.toString(),
-      name: deleted.name,
-      country: deleted.country,
-    };
-  }
-
-  // Create car model for brand.
-  async createCarModel(brandId: string, name: string) {
-    // First, make sure brand exists
+  public async createCarModel(brandId: string, name: string) {
     const brand = await brandRepository.findBrandById(brandId);
 
     if (!brand) {
       throw ApiError.notFound('Brand not found');
     }
 
-    const model = await brandRepository.createCarModel({ brandId, name });
+    const existingModel = await brandRepository.findCarModelByName(
+      brandId,
+      name,
+    );
+
+    if (existingModel) {
+      throw ApiError.badRequest(
+        'Car model with this name already exists for this brand',
+      );
+    }
+
+    const model = await brandRepository.createCarModel({
+      brandId,
+      name,
+    });
 
     return {
-      id: model._id.toString(),
-      name: model.name,
-      brandId: brandId,
+      success: true,
+      data: {
+        id: model._id.toString(),
+        name: model.name,
+        brandId,
+      },
     };
   }
 
-  // Get all models for a brand.
-  async getModelsByBrand(brandId: string) {
-    // We can optionally check if brand exists
+  public async getModelsByBrand(brandId: string) {
     const brand = await brandRepository.findBrandById(brandId);
 
     if (!brand) {
@@ -106,60 +81,72 @@ class BrandService {
 
     const models = await brandRepository.getModelsByBrand(brandId);
 
-    return models.map((model) => ({
-      id: model._id.toString(),
-      name: model.name,
-      brandId: brandId,
-    }));
+    return {
+      success: true,
+      data: models.map((model) => ({
+        id: model._id.toString(),
+        name: model.name,
+        brandId,
+      })),
+    };
   }
 
-  // User asks to add a missing brand.
-  // We must check if brand already exists before creating a request.
-  async requestMissingBrand(params: {
+  // Missing brands and models are requested by email, not added automatically.
+  public async requestMissingBrand(params: {
     name: string;
     comment?: string;
     userId: string;
-    userEmail: string;
   }) {
-    const { name, comment, userId, userEmail } = params;
+    const { name, comment, userId } = params;
 
-    // 1) Check if brand already exists in DB.
     const existingBrand = await brandRepository.findBrandByName(name);
 
     if (existingBrand) {
       throw ApiError.badRequest('Brand with this name already exists');
     }
 
-    // 2) Check if the same request already exists in PENDING state.
-    const existingRequest = await BrandRequestModel.findOne({
-      name: name.toUpperCase(),
-      status: 'PENDING',
-    }).exec();
+    await emailService.sendMissingBrandEmail(name, comment, userId);
 
-    if (existingRequest) {
+    return {
+      success: true,
+      data: {
+        message: 'Brand request sent successfully',
+      },
+    };
+  }
+
+  public async requestMissingModel(params: {
+    brandId: string;
+    name: string;
+    comment?: string;
+    userId: string;
+  }) {
+    const { brandId, name, comment, userId } = params;
+
+    const brand = await brandRepository.findBrandById(brandId);
+
+    if (!brand) {
+      throw ApiError.notFound('Brand not found');
+    }
+
+    const existingModel = await brandRepository.findCarModelByName(
+      brandId,
+      name,
+    );
+
+    if (existingModel) {
       throw ApiError.badRequest(
-        'Brand request for this name is already pending',
+        'Car model with this name already exists for this brand',
       );
     }
 
-    // 3) Create new request document.
-    const request = await BrandRequestModel.create({
-      name,
-      comment,
-      requestedByUserId: userId,
-      requestedByEmail: userEmail,
-    });
-
-    // 4) In a real system here we would send an email to admin.
+    await emailService.sendMissingModelEmail(brand.name, name, comment, userId);
 
     return {
-      id: request._id.toString(),
-      name: request.name,
-      comment: request.comment,
-      status: request.status,
-      requestedByUserId: request.requestedByUserId,
-      requestedByEmail: request.requestedByEmail,
-      createdAt: request.createdAt,
+      success: true,
+      data: {
+        message: 'Car model request sent successfully',
+      },
     };
   }
 }

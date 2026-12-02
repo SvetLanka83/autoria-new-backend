@@ -1,12 +1,8 @@
 import { Schema, model, type Document, type Types } from 'mongoose';
 
-// This interface describes a car model document in MongoDB.
-// Example:
-//   brand: ObjectId (ref to Brand, e.g. BMW)
-//   name: 'X5'
 export interface ICarModel extends Document {
   name: string;
-  brand: Types.ObjectId; // reference to Brand._id
+  brand: Types.ObjectId;
 }
 
 const carModelSchema = new Schema<ICarModel>(
@@ -15,7 +11,7 @@ const carModelSchema = new Schema<ICarModel>(
       type: String,
       required: true,
       trim: true,
-      uppercase: true, // store as upper case for easier search / uniqueness
+      uppercase: true,
     },
     brand: {
       type: Schema.Types.ObjectId,
@@ -27,5 +23,7 @@ const carModelSchema = new Schema<ICarModel>(
     timestamps: true,
   },
 );
+
+carModelSchema.index({ brand: 1, name: 1 }, { unique: true });
 
 export const CarModelModel = model<ICarModel>('CarModel', carModelSchema);

@@ -1,11 +1,12 @@
 import type { Request, Response, NextFunction } from 'express';
 import { ApiError } from '../errors/api-error';
 
+// Centralized error handling for all API routes.
 const errorMiddleware = (
   err: any,
-  req: Request,
+  _req: Request,
   res: Response,
-  next: NextFunction,
+  _next: NextFunction,
 ) => {
   console.error('Error:', err);
 
@@ -13,6 +14,13 @@ const errorMiddleware = (
     return res.status(err.status).json({
       success: false,
       message: err.message,
+    });
+  }
+
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({
+      success: false,
+      message: 'Invalid JSON body',
     });
   }
 

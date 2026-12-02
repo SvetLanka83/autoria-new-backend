@@ -1,20 +1,9 @@
-import { Schema, model, type Document } from 'mongoose';
+import { Schema, model } from 'mongoose';
+
 import { UserRole } from '../enums/role.enum';
 import { AccountType } from '../enums/account-type.enum';
+import type { IUser } from '../interfaces/user.interface';
 
-// This interface describes the shape of a User document in MongoDB.
-// It extends Mongoose's Document type, so Mongoose-specific fields
-// like _id, createdAt, updatedAt will also be available.
-export interface IUser extends Document {
-  email: string;
-  password: string;
-  name: string;
-  role: UserRole;
-  accountType: AccountType;
-  refreshToken?: string | null;
-}
-
-// Define the Mongoose schema for the User collection.
 const userSchema = new Schema<IUser>(
   {
     email: {
@@ -47,11 +36,14 @@ const userSchema = new Schema<IUser>(
       type: String,
       default: null,
     },
+    isBlocked: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,
   },
 );
 
-// Create and export the Mongoose model.
 export const UserModel = model<IUser>('User', userSchema);

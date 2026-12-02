@@ -1,47 +1,47 @@
 import type { Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 
-import { config } from '../configs/config';
-import { UserRole } from '../enums/role.enum';
-import { AccountType } from '../enums/account-type.enum';
-import type { AuthRequest } from '../types/auth-request.type';
 import { ApiError } from '../errors/api-error';
+import type { AuthRequest } from '../interfaces/auth.interface';
+import { authRepository } from '../repositories/auth.repository';
+import { tokenService } from '../services/token.service';
 
-// This interface describes the payload we store inside the access token.
-interface JwtPayload {
-  userId: string;
-  role: UserRole;
-  accountType: AccountType;
-  iat: number;
-  exp: number;
-}
-
-// This middleware protects routes by requiring a valid access token.
-export const authMiddleware = (
+export const authMiddleware = async (
   req: AuthRequest,
-  res: Response,
+  _res: Response,
   next: NextFunction,
 ) => {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    throw ApiError.unauthorized('Authorization header is missing or invalid');
-  }
-
-  const token = authHeader.split(' ')[1];
-
   try {
-    const decoded = jwt.verify(token, config.jwtAccessSecret) as JwtPayload;
+    // Extract and verify the access token.
+    const authHeader = req.headers.authorization;
 
-    // Attach decoded user information to the request object.
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw ApiError.unauthorized('Authorization header is missing or invalid');
+    }
+
+    const token = authHeader.split(' ')[1];
+
+    const decoded = tokenService.verifyAccessToken(token);
+
+    // Check if the user exists and is not blocked.
+    const user = await authRepository.findById(decoded.userId);
+
+    if (!user) {
+      throw ApiError.unauthorized('User not found');
+    }
+
+    if (user.isBlocked) {
+      throw ApiError.forbidden('Your account is blocked');
+    }
+
+    // Use current role and account type from the database.
     req.user = {
       userId: decoded.userId,
-      role: decoded.role,
-      accountType: decoded.accountType,
+      role: user.role,
+      accountType: user.accountType,
     };
 
     next();
   } catch (error) {
-    throw ApiError.unauthorized('Invalid or expired access token');
+    next(error);
   }
 };
