@@ -1,12 +1,15 @@
 import type { Request, Response, NextFunction } from 'express';
 
 import type { AuthRequest } from '../interfaces/auth.interface';
+import type { AdQueryDto } from '../interfaces/ad.interface';
 import { adService } from '../services/ad.service';
 
 class AdController {
   getAllAds = async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await adService.getAllAds();
+      const query = res.locals.validatedQuery as AdQueryDto;
+
+      const data = await adService.getAllAds(query);
 
       return res.json(data);
     } catch (error) {
@@ -38,21 +41,25 @@ class AdController {
     }
   };
 
-  updateAdText = async (
-    req: AuthRequest,
-    res: Response,
-    next: NextFunction,
-  ) => {
+  updateAd = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
-      const data = await adService.updateAdTextForSeller({
-        adId: req.params.id,
+      const data = await adService.updateAdForSeller({
+        ad: req.ad!,
         sellerId: req.user!.userId,
-        newTitle: req.body.title,
-        newDescription: req.body.description,
-        newContactPhone: req.body.contactPhone,
+        dto: req.body,
       });
 
       return res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  deleteAd = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      const data = await adService.deleteAdForSeller(req.ad!);
+
+      return res.status(200).json(data);
     } catch (error) {
       next(error);
     }
@@ -71,8 +78,7 @@ class AdController {
   getAdStats = async (req: AuthRequest, res: Response, next: NextFunction) => {
     try {
       const data = await adService.getAdStatsForSeller({
-        adId: req.params.id,
-        sellerId: req.user!.userId,
+        ad: req.ad!,
       });
 
       return res.json(data);

@@ -1,20 +1,55 @@
+import { Types } from 'mongoose';
+
 import { AdViewModel } from '../models/ad-view.model';
 
 class AdViewRepository {
-  // Create a view log record.
-  async createView(adId: string): Promise<void> {
-    await AdViewModel.create({ ad: adId });
+  private getStartOfDay(date: Date): Date {
+    const result = new Date(date);
+
+    result.setUTCHours(0, 0, 0, 0);
+
+    return result;
   }
 
-  // Count how many views ad has in given time range.
-  async countViewsInRange(adId: string, from: Date, to: Date): Promise<number> {
-    return AdViewModel.countDocuments({
-      ad: adId,
-      viewedAt: {
-        $gte: from,
-        $lte: to,
+  async createView(adId: string): Promise<void> {
+    const date = this.getStartOfDay(new Date());
+
+    await AdViewModel.updateOne(
+      {
+        ad: new Types.ObjectId(adId),
+        date,
       },
-    }).exec();
+      {
+        $inc: { count: 1 },
+      },
+      {
+        upsert: true,
+      },
+    ).exec();
+  }
+
+  async countViewsInRange(adId: string, from: Date, to: Date): Promise<number> {
+    const result = await AdViewModel.aggregate<{
+      total: number;
+    }>([
+      {
+        $match: {
+          ad: new Types.ObjectId(adId),
+          date: {
+            $gte: this.getStartOfDay(from),
+            $lte: this.getStartOfDay(to),
+          },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: '$count' },
+        },
+      },
+    ]).exec();
+
+    return result[0]?.total ?? 0;
   }
 }
 

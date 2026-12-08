@@ -6,18 +6,24 @@ import type { AuthUserPayload } from '../interfaces/auth.interface';
 import type { RegisteredUserData } from '../interfaces/user.interface';
 import { authRepository } from '../repositories/auth.repository';
 import { tokenService } from './token.service';
+import { roleRepository } from '../repositories/role.repository';
 
 class AuthService {
   public async register(
     email: string,
     password: string,
     name: string,
-    role: UserRole = UserRole.SELLER,
+    role: string = UserRole.SELLER,
   ): Promise<RegisteredUserData> {
     const existingUser = await authRepository.findByEmail(email);
 
     if (existingUser) {
-      throw ApiError.badRequest('User with this email already exists');
+      throw ApiError.conflict('User with this email already exists');
+    }
+    const existingRole = await roleRepository.findByName(role);
+
+    if (!existingRole) {
+      throw ApiError.badRequest('Role not found');
     }
 
     // Hash the password before saving the user.
@@ -44,7 +50,7 @@ class AuthService {
     email: string,
     password: string,
     name: string,
-    role: UserRole = UserRole.SELLER,
+    role: string = UserRole.SELLER,
   ) {
     const user = await this.register(email, password, name, role);
 

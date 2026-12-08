@@ -1,9 +1,9 @@
 import { Schema, model, type Document, type Types } from 'mongoose';
 
-// One record = one view of ad at some moment.
 export interface IAdView extends Document {
   ad: Types.ObjectId;
-  viewedAt: Date;
+  date: Date;
+  count: number;
 }
 
 const adViewSchema = new Schema<IAdView>({
@@ -12,11 +12,18 @@ const adViewSchema = new Schema<IAdView>({
     ref: 'Ad',
     required: true,
   },
-  viewedAt: {
+  date: {
     type: Date,
     required: true,
-    default: Date.now,
+  },
+  count: {
+    type: Number,
+    required: true,
+    default: 0,
+    min: 0,
   },
 });
+
+adViewSchema.index({ ad: 1, date: 1 }, { unique: true });
 
 export const AdViewModel = model<IAdView>('AdView', adViewSchema);

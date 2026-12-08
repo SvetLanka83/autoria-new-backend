@@ -1,6 +1,8 @@
+import { AccountType } from '../enums/account-type.enum';
 import { AdStatus } from '../enums/ad-status.enum';
 import { ApiError } from '../errors/api-error';
 import { adRepository } from '../repositories/ad.repository';
+import { userRepository } from '../repositories/user.repository';
 
 class ManagerService {
   public async getAllAds() {
@@ -44,8 +46,37 @@ class ManagerService {
   }
 
   public async updateAdStatus(id: string, status: AdStatus) {
+    const ad = await adRepository.findById(id);
+
+    if (!ad) {
+      throw ApiError.notFound('Ad not found');
+    }
+
+    // Check BASIC account limits before changing an inactive ad.
+    if (
+      ad.status === AdStatus.INACTIVE &&
+      (status === AdStatus.ACTIVE || status === AdStatus.REQUIRES_REVIEW)
+    ) {
+      const seller = await userRepository.findById(ad.seller.toString());
+
+      if (!seller) {
+        throw ApiError.notFound('Seller not found');
+      }
+
+      if (seller.accountType === AccountType.BASIC) {
+        const adsCount = await adRepository.countAdsBySeller(
+          seller._id.toString(),
+        );
+
+        if (adsCount >= 1) {
+          throw ApiError.forbidden('Basic account can have only one ad');
+        }
+      }
+    }
+
     const updated = await adRepository.updateAd(id, {
       status,
+
       // Reset failed correction attempts after manual approval.
       ...(status === AdStatus.ACTIVE ? { profanityCheckAttempts: 0 } : {}),
     });

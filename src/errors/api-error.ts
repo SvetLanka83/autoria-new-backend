@@ -25,6 +25,10 @@ class ApiError extends Error {
     return new ApiError(message, 404);
   }
 
+  static conflict(message: string) {
+    return new ApiError(message, 409);
+  }
+
   static internal(message = 'Internal server error') {
     return new ApiError(message, 500);
   }

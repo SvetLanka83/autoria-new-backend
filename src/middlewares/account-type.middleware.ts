@@ -9,7 +9,7 @@ export const requireAccountType = (accountType: AccountType) => {
     if (req.user!.accountType !== accountType) {
       // Prevent users from purchasing PREMIUM twice.
       if (accountType === AccountType.BASIC) {
-        return next(ApiError.badRequest('You already have a PREMIUM account'));
+        return next(ApiError.conflict('You already have a PREMIUM account'));
       }
 
       return next(

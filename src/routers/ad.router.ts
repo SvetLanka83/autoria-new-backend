@@ -2,31 +2,37 @@ import { Router } from 'express';
 
 import { adController } from '../controllers/ad.controller';
 import { AccountType } from '../enums/account-type.enum';
-import { UserRole } from '../enums/role.enum';
+import { Permission } from '../enums/permission.enum';
 import { authMiddleware } from '../middlewares/auth.middleware';
 import { requireAccountType } from '../middlewares/account-type.middleware';
-import { requireRole } from '../middlewares/role.middleware';
-import { validateBody } from '../middlewares/validate.middleware';
+import { requirePermission } from '../middlewares/role.middleware';
+import { requireAdOwnership } from '../middlewares/ownership.middleware';
+import {
+  validateBody,
+  validateObjectId,
+  validateQuery,
+} from '../middlewares/validate.middleware';
 import {
   createAdSchema,
-  updateAdTextSchema,
+  updateAdSchema,
+  adQuerySchema,
 } from '../validations/ad.validation';
 
 const adRouter = Router();
 
-adRouter.get('/', adController.getAllAds);
+adRouter.get('/', validateQuery(adQuerySchema), adController.getAllAds);
 
 adRouter.get(
   '/my',
   authMiddleware,
-  requireRole(UserRole.SELLER),
+  requirePermission(Permission.VIEW_OWN_ADS),
   adController.getMyAds,
 );
 
 adRouter.post(
   '/',
   authMiddleware,
-  requireRole(UserRole.SELLER),
+  requirePermission(Permission.CREATE_AD),
   validateBody(createAdSchema),
   adController.createAd,
 );
@@ -34,18 +40,31 @@ adRouter.post(
 adRouter.patch(
   '/:id',
   authMiddleware,
-  requireRole(UserRole.SELLER),
-  validateBody(updateAdTextSchema),
-  adController.updateAdText,
+  requirePermission(Permission.UPDATE_OWN_AD),
+  validateObjectId('id'),
+  requireAdOwnership,
+  validateBody(updateAdSchema),
+  adController.updateAd,
 );
 
-adRouter.get('/:id/view', adController.viewAd);
+adRouter.delete(
+  '/:id',
+  authMiddleware,
+  requirePermission(Permission.DELETE_OWN_AD),
+  validateObjectId('id'),
+  requireAdOwnership,
+  adController.deleteAd,
+);
+
+adRouter.get('/:id/view', validateObjectId('id'), adController.viewAd);
 
 adRouter.get(
   '/:id/stats',
   authMiddleware,
-  requireRole(UserRole.SELLER),
+  requirePermission(Permission.VIEW_AD_STATS),
   requireAccountType(AccountType.PREMIUM),
+  validateObjectId('id'),
+  requireAdOwnership,
   adController.getAdStats,
 );
 

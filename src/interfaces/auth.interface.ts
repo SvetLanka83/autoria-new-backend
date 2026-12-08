@@ -1,11 +1,11 @@
 import type { Request } from 'express';
 
-import { UserRole } from '../enums/role.enum';
 import { AccountType } from '../enums/account-type.enum';
+import type { AdDocument } from '../repositories/ad.repository';
 
 export interface AuthUserPayload {
   userId: string;
-  role: UserRole;
+  role: string;
   accountType: AccountType;
   email?: string;
 }
@@ -13,4 +13,5 @@ export interface AuthUserPayload {
 export interface AuthRequest extends Request {
   user?: AuthUserPayload;
   refreshToken?: string;
+  ad?: AdDocument;
 }

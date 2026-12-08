@@ -1,15 +1,50 @@
-import nodemailer, { type Transporter } from 'nodemailer';
+import nodemailer from 'nodemailer';
+
+import { config } from '../configs/config';
 
 class EmailService {
-  private transporter: Transporter;
+  private async sendEmail(params: {
+    to: string;
+    subject: string;
+    text: string;
+  }): Promise<void> {
+    // Use mock mode when real email sending is disabled.
+    if (config.mockEmailEnabled) {
+      console.log('[EMAIL MOCK]', {
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+      });
 
-  constructor() {
-    this.transporter = nodemailer.createTransport({
+      return;
+    }
+
+    // Use mock mode when email credentials are missing.
+    if (!config.emailUser || !config.emailPassword) {
+      console.warn('Email credentials are not configured');
+
+      console.log('[EMAIL MOCK]', {
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+      });
+
+      return;
+    }
+
+    const transporter = nodemailer.createTransport({
       service: 'gmail',
       auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASSWORD,
+        user: config.emailUser,
+        pass: config.emailPassword,
       },
+    });
+
+    await transporter.sendMail({
+      from: config.emailUser,
+      to: params.to,
+      subject: params.subject,
+      text: params.text,
     });
   }
 
@@ -18,9 +53,8 @@ class EmailService {
     comment: string | undefined,
     userId: string,
   ): Promise<void> {
-    await this.transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: process.env.ADMIN_EMAIL,
+    await this.sendEmail({
+      to: config.adminEmail,
       subject: 'AutoRia - Missing car brand',
       text: [
         `Requested brand: ${name}`,
@@ -36,9 +70,8 @@ class EmailService {
     comment: string | undefined,
     userId: string,
   ): Promise<void> {
-    await this.transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: process.env.ADMIN_EMAIL,
+    await this.sendEmail({
+      to: config.adminEmail,
       subject: 'AutoRia - Missing car model',
       text: [
         `Brand: ${brandName}`,
@@ -54,9 +87,8 @@ class EmailService {
     title: string,
     sellerId: string,
   ): Promise<void> {
-    await this.transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: process.env.MANAGER_EMAIL,
+    await this.sendEmail({
+      to: config.managerEmail,
       subject: 'AutoRia - Ad requires moderation',
       text: [
         `Ad ID: ${adId}`,

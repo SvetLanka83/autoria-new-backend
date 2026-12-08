@@ -16,7 +16,7 @@ class BrandService {
     const existingBrand = await brandRepository.findBrandByName(name);
 
     if (existingBrand) {
-      throw ApiError.badRequest('Brand with this name already exists');
+      throw ApiError.conflict('Brand with this name already exists');
     }
 
     const brand = await brandRepository.createBrand({
@@ -52,7 +52,7 @@ class BrandService {
     );
 
     if (existingModel) {
-      throw ApiError.badRequest(
+      throw ApiError.conflict(
         'Car model with this name already exists for this brand',
       );
     }
@@ -102,7 +102,7 @@ class BrandService {
     const existingBrand = await brandRepository.findBrandByName(name);
 
     if (existingBrand) {
-      throw ApiError.badRequest('Brand with this name already exists');
+      throw ApiError.conflict('Brand with this name already exists');
     }
 
     await emailService.sendMissingBrandEmail(name, comment, userId);
@@ -135,7 +135,7 @@ class BrandService {
     );
 
     if (existingModel) {
-      throw ApiError.badRequest(
+      throw ApiError.conflict(
         'Car model with this name already exists for this brand',
       );
     }

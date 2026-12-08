@@ -1,17 +1,15 @@
-import { UserModel } from '../models/user.model';
 import { UserRole } from '../enums/role.enum';
 import { AccountType } from '../enums/account-type.enum';
+import { Permission } from '../enums/permission.enum';
 import { ApiError } from '../errors/api-error';
+import { roleRepository } from '../repositories/role.repository';
+import { userRepository } from '../repositories/user.repository';
 import { authService } from './auth.service';
 import { paymentService } from './payment.service';
 
 class UserService {
   public async getAllUsers() {
-    // Exclude sensitive data from the response.
-    const users = await UserModel.find()
-      .select('-password -refreshToken -__v')
-      .sort({ createdAt: -1 })
-      .lean();
+    const users = await userRepository.getAllUsers();
 
     return {
       success: true,
@@ -19,66 +17,48 @@ class UserService {
     };
   }
 
-  public async blockUser(id: string) {
-    const user = await UserModel.findById(id);
+  public async updateBlockedStatus(id: string, isBlocked: boolean) {
+    const user = await userRepository.findById(id);
 
     if (!user) {
       throw ApiError.notFound('User not found');
     }
 
-    if (user.role === UserRole.ADMIN || user.role === UserRole.MANAGER) {
+    const role = await roleRepository.findByName(user.role);
+
+    if (!role) {
+      throw ApiError.forbidden('User role not found');
+    }
+
+    const permissions = role.permissions;
+
+    if (isBlocked && permissions.includes(Permission.PROTECTED_FROM_BLOCK)) {
       throw ApiError.forbidden('You cannot block this user');
     }
 
-    if (user.isBlocked) {
-      throw ApiError.badRequest('User is already blocked');
+    if (user.isBlocked === isBlocked) {
+      throw ApiError.conflict(
+        isBlocked ? 'User is already blocked' : 'User is not blocked',
+      );
     }
 
-    user.isBlocked = true;
+    const updatedUser = await userRepository.updateBlockedStatus(id, isBlocked);
 
-    // Revoke the refresh token when blocking the account.
-    user.refreshToken = null;
-
-    await user.save();
-
-    return {
-      success: true,
-      message: 'User successfully blocked',
-      data: {
-        id: user._id.toString(),
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        isBlocked: user.isBlocked,
-      },
-    };
-  }
-
-  public async unblockUser(id: string) {
-    const user = await UserModel.findById(id);
-
-    if (!user) {
+    if (!updatedUser) {
       throw ApiError.notFound('User not found');
     }
 
-    if (!user.isBlocked) {
-      throw ApiError.badRequest('User is not blocked');
-    }
-
-    user.isBlocked = false;
-    user.refreshToken = null;
-
-    await user.save();
-
     return {
       success: true,
-      message: 'User successfully unblocked',
+      message: isBlocked
+        ? 'User successfully blocked'
+        : 'User successfully unblocked',
       data: {
-        id: user._id.toString(),
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        isBlocked: user.isBlocked,
+        id: updatedUser._id.toString(),
+        email: updatedUser.email,
+        name: updatedUser.name,
+        role: updatedUser.role,
+        isBlocked: updatedUser.isBlocked,
       },
     };
   }
@@ -99,6 +79,34 @@ class UserService {
   }
 
   public async purchasePremium(userId: string, simulateSuccess: boolean) {
+    const user = await userRepository.findById(userId);
+
+    if (!user) {
+      throw ApiError.notFound('User not found');
+    }
+
+    const role = await roleRepository.findByName(user.role);
+
+    if (!role) {
+      throw ApiError.forbidden('User role not found');
+    }
+
+    const permissions = role.permissions;
+
+    if (!permissions.includes(Permission.PURCHASE_PREMIUM)) {
+      throw ApiError.forbidden(
+        'You do not have permission to purchase PREMIUM',
+      );
+    }
+
+    if (user.isBlocked) {
+      throw ApiError.forbidden('Your account is blocked');
+    }
+
+    if (user.accountType === AccountType.PREMIUM) {
+      throw ApiError.conflict('User already has a PREMIUM account');
+    }
+
     const paymentSuccessful =
       await paymentService.processPayment(simulateSuccess);
 
@@ -106,21 +114,24 @@ class UserService {
       throw ApiError.badRequest('Payment failed');
     }
 
-    // Atomically upgrade the account to prevent concurrent upgrades.
-    const updatedUser = await UserModel.findOneAndUpdate(
-      {
-        _id: userId,
-        role: UserRole.SELLER,
-        accountType: AccountType.BASIC,
-        isBlocked: false,
-      },
-      {
-        $set: { accountType: AccountType.PREMIUM },
-      },
-      { new: true },
+    const roles = await roleRepository.findByPermission(
+      Permission.PURCHASE_PREMIUM,
+    );
+
+    const allowedRoles = roles.map((role) => role.name);
+
+    const updatedUser = await userRepository.upgradeToPremium(
+      userId,
+      allowedRoles,
     );
 
     if (!updatedUser) {
+      const currentUser = await userRepository.findById(userId);
+
+      if (currentUser?.accountType === AccountType.PREMIUM) {
+        throw ApiError.conflict('User already has a PREMIUM account');
+      }
+
       throw ApiError.badRequest('Account upgrade failed');
     }
 

@@ -4,7 +4,10 @@ import { managerController } from '../controllers/manager.controller';
 import { Permission } from '../enums/permission.enum';
 import { authMiddleware } from '../middlewares/auth.middleware';
 import { requirePermission } from '../middlewares/role.middleware';
-import { validateBody } from '../middlewares/validate.middleware';
+import {
+  validateBody,
+  validateObjectId,
+} from '../middlewares/validate.middleware';
 import { updateAdStatusSchema } from '../validations/manager.validation';
 
 const managerRouter = Router();
@@ -26,6 +29,7 @@ managerRouter.get(
 managerRouter.patch(
   '/ads/:id/status',
   requirePermission(Permission.REVIEW_AD),
+  validateObjectId('id'),
   validateBody(updateAdStatusSchema),
   managerController.updateAdStatus,
 );
@@ -33,6 +37,7 @@ managerRouter.patch(
 managerRouter.delete(
   '/ads/:id',
   requirePermission(Permission.REVIEW_AD),
+  validateObjectId('id'),
   managerController.deleteAd,
 );
 

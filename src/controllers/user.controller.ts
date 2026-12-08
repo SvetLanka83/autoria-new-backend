@@ -14,19 +14,16 @@ class UserController {
     }
   };
 
-  blockUser = async (req: Request, res: Response, next: NextFunction) => {
+  updateBlockedStatus = async (
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ) => {
     try {
-      const data = await userService.blockUser(req.params.id);
-
-      return res.status(200).json(data);
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  unblockUser = async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const data = await userService.unblockUser(req.params.id);
+      const data = await userService.updateBlockedStatus(
+        req.params.id,
+        req.body.isBlocked,
+      );
 
       return res.status(200).json(data);
     } catch (error) {

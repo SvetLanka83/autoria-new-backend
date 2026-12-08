@@ -1,10 +1,15 @@
 import { Types } from 'mongoose';
-
+import type { AdDocument } from '../repositories/ad.repository';
 import { AccountType } from '../enums/account-type.enum';
 import { AdStatus } from '../enums/ad-status.enum';
 import { Currency } from '../enums/currency.enum';
 import { ApiError } from '../errors/api-error';
-import type { CreateAdDto, AdPrice } from '../interfaces/ad.interface';
+import type {
+  CreateAdDto,
+  UpdateAdDto,
+  AdPrice,
+  AdQueryDto,
+} from '../interfaces/ad.interface';
 import { adRepository } from '../repositories/ad.repository';
 import { adViewRepository } from '../repositories/ad-view.repository';
 import { brandRepository } from '../repositories/brand.repository';
@@ -14,9 +19,36 @@ import { emailService } from './email.service';
 const MAX_PROFANITY_ATTEMPTS = 3;
 
 class AdService {
-  // Keep the original price and convert it using current exchange rates.
+  private formatModeration(status: AdStatus, attempts: number) {
+    const remainingAttempts = Math.max(0, MAX_PROFANITY_ATTEMPTS - attempts);
+
+    let message: string | null = null;
+
+    if (status === AdStatus.REQUIRES_REVIEW) {
+      message = 'Profanity detected. Please correct the title or description.';
+    }
+
+    if (status === AdStatus.INACTIVE && attempts >= MAX_PROFANITY_ATTEMPTS) {
+      message =
+        'Maximum correction attempts reached. The ad is inactive and requires manager review.';
+    }
+
+    return {
+      profanityCheckAttempts: attempts,
+      remainingAttempts,
+      moderationMessage: message,
+    };
+  }
+  // Keep the original price and convert the current price
+  // using current exchange rates.
   private formatPrice(
-    ad: AdPrice,
+    ad: AdPrice & {
+      originalPriceValue?: number;
+      originalPriceCurrency?: Currency;
+      originalExchangeRates?: Record<Currency, number>;
+      originalExchangeRateDate?: string;
+      originalExchangeRateSource?: string;
+    },
     exchange: Awaited<ReturnType<typeof exchangeRateService.getRates>>,
   ) {
     const convert = (currency: Currency): number => {
@@ -33,11 +65,19 @@ class AdService {
     return {
       priceValue: ad.priceValue,
       priceCurrency: ad.priceCurrency,
+
+      originalPriceValue: ad.originalPriceValue ?? null,
+      originalPriceCurrency: ad.originalPriceCurrency ?? null,
+      originalExchangeRates: ad.originalExchangeRates ?? null,
+      originalExchangeRateDate: ad.originalExchangeRateDate ?? null,
+      originalExchangeRateSource: ad.originalExchangeRateSource ?? null,
+
       prices: {
         USD: convert(Currency.USD),
         EUR: convert(Currency.EUR),
         UAH: convert(Currency.UAH),
       },
+
       exchangeRates: exchange.rates,
       exchangeRateSource: exchange.source,
       exchangeRateDate: exchange.date,
@@ -74,12 +114,12 @@ class AdService {
   }) {
     const { sellerId, accountType, dto } = params;
 
-    // BASIC sellers can have only one ad, regardless of its status.
+    // BASIC sellers can have only one active or pending ad.
     if (accountType === AccountType.BASIC) {
       const adsCount = await adRepository.countAdsBySeller(sellerId);
 
       if (adsCount >= 1) {
-        throw ApiError.badRequest('Basic account can have only one ad');
+        throw ApiError.forbidden('Basic account can have only one ad');
       }
     }
 
@@ -116,9 +156,20 @@ class AdService {
       model: new Types.ObjectId(dto.modelId),
       locationRegion: dto.locationRegion,
       locationCity: dto.locationCity,
+
+      // Current price.
       priceValue: dto.priceValue,
       priceCurrency: dto.priceCurrency,
+
+      // Original price and exchange rates.
+      originalPriceValue: dto.priceValue,
+      originalPriceCurrency: dto.priceCurrency,
+      originalExchangeRates: exchange.rates,
+      originalExchangeRateDate: exchange.date,
+      originalExchangeRateSource: exchange.source,
+
       status: hasBadWords ? AdStatus.REQUIRES_REVIEW : AdStatus.ACTIVE,
+
       profanityCheckAttempts: 0,
       totalViews: 0,
     });
@@ -137,6 +188,7 @@ class AdService {
         locationCity: ad.locationCity,
         ...this.formatPrice(ad, exchange),
         status: ad.status,
+        ...this.formatModeration(ad.status, ad.profanityCheckAttempts),
       },
     };
   }
@@ -169,21 +221,14 @@ class AdService {
     };
   }
 
-  public async getAllAds() {
-    const ads = await adRepository.getActiveAds();
-
-    if (ads.length === 0) {
-      return {
-        success: true,
-        data: [],
-      };
-    }
-
+  public async getAllAds(query: AdQueryDto) {
     const exchange = await exchangeRateService.getRates();
+
+    const result = await adRepository.getActiveAds(query, exchange.rates);
 
     return {
       success: true,
-      data: ads.map((ad) => ({
+      data: result.ads.map((ad) => ({
         id: ad._id.toString(),
         title: ad.title,
         description: ad.description,
@@ -197,52 +242,69 @@ class AdService {
         status: ad.status,
         createdAt: ad.createdAt,
       })),
+      pagination: {
+        page: result.page,
+        limit: result.limit,
+        total: result.total,
+        totalPages: result.totalPages,
+      },
     };
   }
 
-  public async updateAdTextForSeller(params: {
-    adId: string;
+  public async updateAdForSeller(params: {
+    ad: AdDocument;
     sellerId: string;
-    newTitle?: string;
-    newDescription?: string;
-    newContactPhone?: string;
+    dto: UpdateAdDto;
   }) {
-    const { adId, sellerId, newTitle, newDescription, newContactPhone } =
-      params;
+    const { ad, sellerId, dto } = params;
 
-    if (!Types.ObjectId.isValid(adId)) {
-      throw ApiError.badRequest('Invalid ad ID');
-    }
-
-    const ad = await adRepository.findById(adId);
-
-    if (!ad) {
-      throw ApiError.notFound('Ad not found');
-    }
-
-    if (ad.seller.toString() !== sellerId) {
-      throw ApiError.forbidden('You can edit only your own ads');
-    }
+    const adId = ad._id.toString();
 
     if (ad.status === AdStatus.INACTIVE) {
       throw ApiError.badRequest('Inactive ads cannot be edited');
     }
 
-    const title = newTitle ?? ad.title;
-    const description = newDescription ?? ad.description;
+    // Validate brand and model.
+    const brandId = dto.brandId ?? ad.brand.toString();
+    const modelId = dto.modelId ?? ad.model.toString();
 
-    const isTextUpdate = newTitle !== undefined || newDescription !== undefined;
+    if (dto.brandId !== undefined || dto.modelId !== undefined) {
+      const brand = await brandRepository.findBrandById(brandId);
+
+      if (!brand) {
+        throw ApiError.notFound('Brand not found');
+      }
+
+      const carModel = await brandRepository.findCarModelById(modelId);
+
+      if (!carModel) {
+        throw ApiError.notFound('Car model not found');
+      }
+
+      if (
+        carModel.brand.toString() !== new Types.ObjectId(brandId).toString()
+      ) {
+        throw ApiError.badRequest(
+          'Selected car model does not belong to this brand',
+        );
+      }
+    }
+
+    const title = dto.title ?? ad.title;
+    const description = dto.description ?? ad.description;
+
+    const isTextUpdate =
+      dto.title !== undefined || dto.description !== undefined;
 
     let attempts = ad.profanityCheckAttempts;
     let status = ad.status;
 
-    // Changing only the phone number does not trigger a profanity check.
+    // Check profanity only when title or description changes.
     if (isTextUpdate) {
       const hasBadWords = this.containsBadWords(`${title} ${description}`);
 
       attempts = hasBadWords ? ad.profanityCheckAttempts + 1 : 0;
 
-      // Deactivate the ad after three failed correction attempts.
       if (hasBadWords) {
         status =
           attempts >= MAX_PROFANITY_ATTEMPTS
@@ -264,8 +326,31 @@ class AdService {
             profanityCheckAttempts: attempts,
           }
         : {}),
-      ...(newContactPhone !== undefined
-        ? { contactPhone: newContactPhone }
+
+      ...(dto.contactPhone !== undefined
+        ? { contactPhone: dto.contactPhone }
+        : {}),
+
+      ...(dto.brandId !== undefined
+        ? { brand: new Types.ObjectId(dto.brandId) }
+        : {}),
+
+      ...(dto.modelId !== undefined
+        ? { model: new Types.ObjectId(dto.modelId) }
+        : {}),
+
+      ...(dto.locationRegion !== undefined
+        ? { locationRegion: dto.locationRegion }
+        : {}),
+
+      ...(dto.locationCity !== undefined
+        ? { locationCity: dto.locationCity }
+        : {}),
+
+      ...(dto.priceValue !== undefined ? { priceValue: dto.priceValue } : {}),
+
+      ...(dto.priceCurrency !== undefined
+        ? { priceCurrency: dto.priceCurrency }
         : {}),
     });
 
@@ -273,7 +358,7 @@ class AdService {
       throw ApiError.notFound('Ad not found');
     }
 
-    // Notify the manager without failing the saved update if email delivery fails.
+    // Notify the manager after three failed correction attempts.
     if (
       isTextUpdate &&
       updated.status === AdStatus.INACTIVE &&
@@ -297,13 +382,31 @@ class AdService {
         title: updated.title,
         description: updated.description,
         contactPhone: updated.contactPhone ?? null,
-        status: updated.status,
-        profanityCheckAttempts: updated.profanityCheckAttempts,
-        ...this.formatPrice(updated, exchange),
+        brandId: updated.brand.toString(),
+        modelId: updated.model.toString(),
         locationRegion: updated.locationRegion,
         locationCity: updated.locationCity,
+        status: updated.status,
+        ...this.formatModeration(
+          updated.status,
+          updated.profanityCheckAttempts,
+        ),
+        ...this.formatPrice(updated, exchange),
         createdAt: updated.createdAt,
       },
+    };
+  }
+
+  public async deleteAdForSeller(ad: AdDocument) {
+    const deletedAd = await adRepository.deleteAd(ad._id.toString());
+
+    if (!deletedAd) {
+      throw ApiError.notFound('Ad not found');
+    }
+
+    return {
+      success: true,
+      message: 'Ad successfully deleted',
     };
   }
 
@@ -326,7 +429,7 @@ class AdService {
       throw ApiError.notFound('Ad not found');
     }
 
-    // Store individual views for daily, weekly and monthly statistics.
+    // Increment the daily view counter.
     await adViewRepository.createView(adId);
 
     return {
@@ -347,31 +450,21 @@ class AdService {
     };
   }
 
-  public async getAdStatsForSeller(params: { adId: string; sellerId: string }) {
-    const { adId, sellerId } = params;
+  public async getAdStatsForSeller(params: { ad: AdDocument }) {
+    const { ad } = params;
 
-    if (!Types.ObjectId.isValid(adId)) {
-      throw ApiError.badRequest('Invalid ad ID');
-    }
-
-    const ad = await adRepository.findById(adId);
-
-    if (!ad) {
-      throw ApiError.notFound('Ad not found');
-    }
-
-    if (ad.seller.toString() !== sellerId) {
-      throw ApiError.forbidden('You can view statistics only for your ads');
-    }
+    const adId = ad._id.toString();
 
     const now = new Date();
 
     const startOfToday = new Date(now);
-    startOfToday.setHours(0, 0, 0, 0);
+    startOfToday.setUTCHours(0, 0, 0, 0);
 
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const sevenDaysAgo = new Date(startOfToday);
+    sevenDaysAgo.setUTCDate(sevenDaysAgo.getUTCDate() - 6);
 
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgo = new Date(startOfToday);
+    thirtyDaysAgo.setUTCDate(thirtyDaysAgo.getUTCDate() - 29);
 
     // Run independent statistics queries in parallel.
     const [viewsToday, viewsLast7Days, viewsLast30Days, regionAds, countryAds] =

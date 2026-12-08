@@ -21,7 +21,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"email\": \"newtest@example.com\",\r\n  \"password\": \"Test123456!\",\r\n  \"name\": \"Test User\",\r\n  \"role\": \"SELLER\"\r\n}\r\n\r\n",
+              "raw": "{\r\n    \"email\": \"postman-test@example.com\",\r\n    \"password\": \"TestPassword123!\",\r\n    \"name\": \"Test Seller\"\r\n}\r\n\r\n",
               "options": {
                 "raw": {
                   "language": "json"
@@ -44,6 +44,25 @@
         },
         {
           "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    const data = response.data || response;",
+                  "    const tokens = data.tokens || data;",
+                  "",
+                  "    pm.environment.set(\"accessToken\", tokens.accessToken);",
+                  "    pm.environment.set(\"refreshToken\", tokens.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [
@@ -54,7 +73,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"email\": \"newtest@example.com\",\r\n  \"password\": \"Test123456!\"\r\n}\r\n\r\n\r\n",
+              "raw": "{\r\n    \"email\": \"your-email@example.com\",\r\n    \"password\": \"your-password\"\r\n}\r\n\r\n\r\n",
               "options": {
                 "raw": {
                   "language": "json"
@@ -77,9 +96,35 @@
         },
         {
           "name": "Refresh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    const data = response.data || response;",
+                  "    const tokens = data.tokens || data;",
+                  "",
+                  "    pm.environment.set(\"accessToken\", tokens.accessToken);",
+                  "    pm.environment.set(\"refreshToken\", tokens.refreshToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
-              "type": "bearer"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{refreshToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
@@ -104,13 +149,28 @@
         },
         {
           "name": "Me (current user)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    pm.environment.set(\"userId\", response.data.userId);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -135,7 +195,14 @@
           "name": "Purchase Premium",
           "request": {
             "auth": {
-              "type": "bearer"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [],
@@ -164,13 +231,28 @@
         },
         {
           "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 204) {",
+                  "    pm.environment.unset(\"accessToken\");",
+                  "    pm.environment.unset(\"refreshToken\");",
+                  "    pm.environment.unset(\"userId\");",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -203,18 +285,41 @@
       "item": [
         {
           "name": "Get models by brand",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    const model = response.data.find(",
+                  "        item => item.name === \"3 SERIES\"",
+                  "    );",
+                  "",
+                  "    if (model) {",
+                  "        pm.environment.set(\"modelId\", model.id);",
+                  "    } else {",
+                  "        pm.environment.set(\"modelId\", \"\");",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/brands/692deda8697e1fa81d15b904/models",
+              "raw": "{{AUTORIA_HOST}}/api/brands/{{brandId}}/models",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "brands",
-                "692deda8697e1fa81d15b904",
+                "{{brandId}}",
                 "models"
               ]
             }
@@ -223,9 +328,31 @@
         },
         {
           "name": "Create brand (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    pm.environment.set(\"brandId\", response.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
-              "type": "bearer"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
@@ -258,13 +385,28 @@
         },
         {
           "name": "Create model (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    pm.environment.set(\"modelId\", response.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -278,7 +420,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"name\": \"X5\"\r\n}\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n",
+              "raw": "{\r\n    \"name\": \"X5\"\r\n}\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n",
               "options": {
                 "raw": {
                   "language": "json"
@@ -286,14 +428,14 @@
               }
             },
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/brands/692deda8697e1fa81d15b904/models",
+              "raw": "{{AUTORIA_HOST}}/api/brands/{{brandId}}/models",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "brands",
-                "692deda8697e1fa81d15b904",
+                "{{brandId}}",
                 "models"
               ]
             }
@@ -302,6 +444,29 @@
         },
         {
           "name": "Get all brands",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    const brand = response.data.find(",
+                  "        item => item.name === \"BMW\"",
+                  "    );",
+                  "",
+                  "    if (brand) {",
+                  "        pm.environment.set(\"brandId\", brand.id);",
+                  "    } else {",
+                  "        pm.environment.set(\"brandId\", \"\");",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [],
@@ -326,7 +491,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -340,7 +505,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"name\": \"Porsche\",\r\n  \"comment\": \"Please add this brand\"\r\n}",
+              "raw": "{\r\n    \"name\": \"New Brand\",\r\n    \"comment\": \"Будь ласка, додайте цю марку автомобіля\"\r\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -365,13 +530,20 @@
           "name": "Request missing model",
           "request": {
             "auth": {
-              "type": "bearer"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"name\": \"X6\",\r\n  \"comment\": \"Please add this model\"\r\n}",
+              "raw": "{\r\n  \"name\": \"X6\",\r\n  \"comment\": \"Будь ласка, додайте цю модель автомобіля\"\r\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -379,14 +551,14 @@
               }
             },
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/brands/692deda8697e1fa81d15b904/models/request-missing",
+              "raw": "{{AUTORIA_HOST}}/api/brands/{{brandId}}/models/request-missing",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "brands",
-                "692deda8697e1fa81d15b904",
+                "{{brandId}}",
                 "models",
                 "request-missing"
               ]
@@ -401,13 +573,28 @@
       "item": [
         {
           "name": "Create ad",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    pm.environment.set(\"adId\", response.data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -421,7 +608,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"title\": \"BMW 5 Series 2018\",\r\n  \"description\": \"Car in excellent condition, no accidents.\",\r\n  \"brandId\": \"692deda8697e1fa81d15b904\",\r\n  \"modelId\": \"692df183697e1fa81d15b949\",\r\n  \"locationRegion\": \"Kyiv region\",\r\n  \"locationCity\": \"Kyiv\",\r\n  \"priceValue\": 25000,\r\n  \"priceCurrency\": \"USD\",\r\n  \"contactPhone\": \"+380000000000\"\r\n}",
+              "raw": "{\r\n  \"title\": \"BMW 5 Series 2018\",\r\n  \"description\": \"Автомобіль у відмінному стані, без ДТП. Вчасне технічне обслуговування. Готовий до будь-яких перевірок.\",\r\n  \"brandId\": \"{{brandId}}\",\r\n  \"modelId\": \"{{modelId}}\",\r\n  \"locationRegion\": \"Київська область\",\r\n  \"locationCity\": \"Київ\",\r\n  \"priceValue\": 25000,\r\n  \"priceCurrency\": \"USD\",\r\n  \"contactPhone\": \"+380000000000\"\r\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -443,13 +630,32 @@
         },
         {
           "name": "My ads",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    if (response.data.length > 0) {",
+                  "        pm.environment.set(\"adId\", response.data[0].id);",
+                  "    } else {",
+                  "        pm.environment.set(\"adId\", \"\");",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -478,7 +684,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -492,7 +698,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"title\": \"BMW 5 Series 2023\",\r\n  \"description\": \"Автомобіль у відмінному стані, без ДТП. badword1\"\r\n}\r\n",
+              "raw": "{\r\n  \"title\": \"BMW 5 Series 2018\",\r\n  \"description\": \"Автомобіль у гарному стані. badword1\"\r\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -500,14 +706,14 @@
               }
             },
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/ads/6b0ae498e67754028e2f61a5",
+              "raw": "{{AUTORIA_HOST}}/api/ads/{{adId}}",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "ads",
-                "6b0ae498e67754028e2f61a5"
+                "{{adId}}"
               ]
             }
           },
@@ -522,14 +728,14 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/ads/6b0ae498e67754028e2f61a5/view",
+              "raw": "{{AUTORIA_HOST}}/api/ads/{{adId}}/view",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "ads",
-                "6b0ae498e67754028e2f61a5",
+                "{{adId}}",
                 "view"
               ]
             }
@@ -544,7 +750,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -552,14 +758,14 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/ads/6b0ae498e67754028e2f61a5/stats",
+              "raw": "{{AUTORIA_HOST}}/api/ads/{{adId}}/stats",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "ads",
-                "6b0ae498e67754028e2f61a5",
+                "{{adId}}",
                 "stats"
               ]
             }
@@ -575,13 +781,82 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/ads",
+              "raw": "{{AUTORIA_HOST}}/api/ads?page=1&limit=10",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "ads"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                },
+                {
+                  "key": "brandId",
+                  "value": "{{brandId}}",
+                  "disabled": true
+                },
+                {
+                  "key": "modelId",
+                  "value": "{{modelId}}",
+                  "disabled": true
+                },
+                {
+                  "key": "region",
+                  "value": "Kyiv",
+                  "disabled": true
+                },
+                {
+                  "key": "minPrice",
+                  "value": "5000",
+                  "disabled": true
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "30000",
+                  "disabled": true
+                },
+                {
+                  "key": "search",
+                  "value": "BMW",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete own ad",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{AUTORIA_HOST}}/api/ads/{{adId}}",
+              "host": [
+                "{{AUTORIA_HOST}}"
+              ],
+              "path": [
+                "api",
+                "ads",
+                "{{adId}}"
               ]
             }
           },
@@ -600,7 +875,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -622,7 +897,7 @@
               }
             },
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/manager/ads/6b09735c629e1bfacf507cb3/status",
+              "raw": "{{AUTORIA_HOST}}/api/manager/ads/{{adId}}/status",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
@@ -630,7 +905,7 @@
                 "api",
                 "manager",
                 "ads",
-                "6b09735c629e1bfacf507cb3",
+                "{{adId}}",
                 "status"
               ]
             }
@@ -645,7 +920,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -680,7 +955,7 @@
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -705,12 +980,19 @@
           "name": "Delete ad",
           "request": {
             "auth": {
-              "type": "bearer"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/manager/ads/:id",
+              "raw": "{{AUTORIA_HOST}}/api/manager/ads/{{adId}}",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
@@ -718,13 +1000,7 @@
                 "api",
                 "manager",
                 "ads",
-                ":id"
-              ],
-              "variable": [
-                {
-                  "key": "id",
-                  "value": ""
-                }
+                "{{adId}}"
               ]
             }
           },
@@ -737,13 +1013,37 @@
       "item": [
         {
           "name": "Get all users (ADMIN, MANAGER)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    const response = pm.response.json();",
+                  "",
+                  "    const user = response.data.find(",
+                  "        item => item.email === \"postman-test@example.com\"",
+                  "            && item.role === \"SELLER\"",
+                  "    );",
+                  "",
+                  "    if (user) {",
+                  "        pm.environment.set(\"targetUserId\", user.id || user._id);",
+                  "    } else {",
+                  "        pm.environment.set(\"targetUserId\", \"\");",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
@@ -764,29 +1064,38 @@
           "response": []
         },
         {
-          "name": "Block user",
+          "name": "Block / Unblock user",
           "request": {
             "auth": {
               "type": "bearer",
               "bearer": [
                 {
                   "key": "token",
-                  "value": "",
+                  "value": "{{accessToken}}",
                   "type": "string"
                 }
               ]
             },
             "method": "PATCH",
             "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{\r\n  \"isBlocked\": false\r\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
-              "raw": "{{AUTORIA_HOST}}/api/users/6b070f3e20d2b0f915fe0c41/block",
+              "raw": "{{AUTORIA_HOST}}/api/users/{{targetUserId}}/block",
               "host": [
                 "{{AUTORIA_HOST}}"
               ],
               "path": [
                 "api",
                 "users",
-                "6b070f3e20d2b0f915fe0c41",
+                "{{targetUserId}}",
                 "block"
               ]
             }
@@ -794,39 +1103,46 @@
           "response": []
         },
         {
-          "name": "Unblock user",
-          "request": {
-            "auth": {
-              "type": "bearer"
-            },
-            "method": "PATCH",
-            "header": [],
-            "url": {
-              "raw": "{{AUTORIA_HOST}}/api/users/6b070f3e20d2b0f915fe0c41/unblock",
-              "host": [
-                "{{AUTORIA_HOST}}"
-              ],
-              "path": [
-                "api",
-                "users",
-                "6b070f3e20d2b0f915fe0c41",
-                "unblock"
-              ]
-            }
-          },
-          "response": []
-        },
-        {
           "name": "Create manager (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    const response = pm.response.json();",
+                  "    const data = response.data || response;",
+                  "    const manager = data.user || data.manager || data;",
+                  "",
+                  "    const managerId = manager.id || manager._id;",
+                  "",
+                  "    if (managerId) {",
+                  "        pm.environment.set(\"managerId\", managerId);",
+                  "    } else {",
+                  "        console.warn(\"Manager ID not found\");",
+                  "    }",
+                  "}"
+                ]
+              }
+            }
+          ],
           "request": {
             "auth": {
-              "type": "bearer"
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\r\n  \"email\": \"newmanager@example.com\",\r\n  \"password\": \"Manager123456!\",\r\n  \"name\": \"Іван Петренко\"\r\n} ",
+              "raw": "{\r\n    \"email\": \"manager@example.com\",\r\n    \"password\": \"ExamplePassword123!\",\r\n    \"name\": \"Test Manager\"\r\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -848,32 +1164,6 @@
           "response": []
         }
       ]
-    }
-  ],
-  "variable": [
-    {
-      "key": "json_web_token_0tz2",
-      "secret": true
-    },
-    {
-      "key": "json_web_token_0lg2",
-      "secret": true
-    },
-    {
-      "key": "json_web_token_0b9x",
-      "secret": true
-    },
-    {
-      "key": "json_web_token_02yl",
-      "secret": true
-    },
-    {
-      "key": "json_web_token_1daw",
-      "secret": true
-    },
-    {
-      "key": "json_web_token_0qeg",
-      "secret": true
     }
   ]
 }

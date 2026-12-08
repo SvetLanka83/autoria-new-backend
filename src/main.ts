@@ -6,6 +6,7 @@ import { apiRouter } from './routers/api.router';
 import { errorMiddleware } from './middlewares/error.middleware';
 import { config } from './configs/config';
 import { connectToDatabase } from './configs/db';
+import { ApiError } from './errors/api-error';
 
 const app = express();
 
@@ -14,6 +15,11 @@ app.use(json());
 
 // All API routes are mounted under /api prefix
 app.use('/api', apiRouter);
+
+// Handle unknown routes
+app.use((_req, _res, next) => {
+  next(ApiError.notFound('Route not found'));
+});
 
 // Global error handler
 app.use(errorMiddleware);

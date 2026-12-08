@@ -4,7 +4,10 @@ import { brandController } from '../controllers/brand.controller';
 import { Permission } from '../enums/permission.enum';
 import { authMiddleware } from '../middlewares/auth.middleware';
 import { requirePermission } from '../middlewares/role.middleware';
-import { validateBody } from '../middlewares/validate.middleware';
+import {
+  validateBody,
+  validateObjectId,
+} from '../middlewares/validate.middleware';
 import {
   createBrandSchema,
   createCarModelSchema,
@@ -16,7 +19,11 @@ const brandRouter = Router();
 
 brandRouter.get('/', brandController.getAllBrands);
 
-brandRouter.get('/:brandId/models', brandController.getModelsByBrand);
+brandRouter.get(
+  '/:brandId/models',
+  validateObjectId('brandId'),
+  brandController.getModelsByBrand,
+);
 
 brandRouter.post(
   '/request-missing',
@@ -28,6 +35,7 @@ brandRouter.post(
 brandRouter.post(
   '/:brandId/models/request-missing',
   authMiddleware,
+  validateObjectId('brandId'),
   validateBody(requestMissingModelSchema),
   brandController.requestMissingModel,
 );
@@ -44,6 +52,7 @@ brandRouter.post(
   '/:brandId/models',
   authMiddleware,
   requirePermission(Permission.MANAGE_BRANDS),
+  validateObjectId('brandId'),
   validateBody(createCarModelSchema),
   brandController.createCarModel,
 );

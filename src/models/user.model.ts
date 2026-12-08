@@ -24,7 +24,7 @@ const userSchema = new Schema<IUser>(
     },
     role: {
       type: String,
-      enum: Object.values(UserRole),
+      required: true,
       default: UserRole.SELLER,
     },
     accountType: {

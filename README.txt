@@ -1,230 +1,416 @@
+
 # Autoria – Backend API
 
-Серверна частина навчального проєкту, що імітує платформу з оголошеннями про продаж автомобілів. Реалізовано згідно з вимогами КР.
+Навчальний backend-проєкт платформи оголошень про продаж автомобілів.
 
-Технології: Node.js, TypeScript, Express, MongoDB, MongoDB Atlas, Mongoose, JWT, Joi, bcrypt, Nodemailer, Docker.
+## Технології
+
+Node.js, TypeScript, Express, MongoDB, Mongoose, JWT, Joi, bcrypt, Nodemailer, Docker.
 
 ## Структура проєкту
 
-- src/configs – налаштування проєкту та підключення до БД.
-- src/controllers – контролери.
-- src/services – бізнес-логіка.
-- src/repositories – робота з базою даних.
-- src/models – моделі Mongoose.
-- src/interfaces – інтерфейси.
-- src/middlewares – авторизація, перевірка прав доступу, валідація та обробка помилок.
-- src/routers – маршрути API.
-- src/enums – ролі, типи акаунтів, статуси, валюти.
-- src/errors – обробка помилок.
-- src/validations – Joi-схеми.
-- src/main.ts – точка входу.
+- configs — конфігурація застосунку.
+- controllers — обробка запитів.
+- services — бізнес-логіка.
+- repositories — робота з базою даних.
+- models — моделі Mongoose.
+- middlewares — авторизація, дозволи та обробка помилок.
+- interfaces, enums — типи та константи.
+- routers — маршрути API.
+- validations — валідація даних.
+- seeds — початкове наповнення бази.
+- postman — колекція запитів та середовище.
 
-## Запуск проєкту
+## Налаштування
 
-1. Встановити залежності:
+Встановити залежності:
 
-    npm install
+```bash
+npm install
+```
 
-2. Створити файл .env на основі .env.example та заповнити необхідні змінні середовища:
+Створити файл `.env` на основі `.env.example`:
 
-    PORT=3000
-    MONGO_URI=mongodb://localhost:27017/autoria-new
-    JWT_ACCESS_SECRET=your-access-secret
-    JWT_REFRESH_SECRET=your-refresh-secret
-    MOCK_PAYMENTS_ENABLED=true
-    EMAIL_USER=your-email@gmail.com
-    EMAIL_PASSWORD=your-app-password
-    ADMIN_EMAIL=admin@example.com
-    MANAGER_EMAIL=manager@example.com
+```dotenv
+PORT=3000
+MONGO_URI=mongodb://localhost:27017/autoria-new
 
-Для JWT необхідно використовувати два різні секретні ключі. Для відправлення повідомлень через Gmail необхідно створити пароль додатка Google.
+JWT_ACCESS_SECRET=your-access-secret
+JWT_REFRESH_SECRET=your-refresh-secret
 
-3. Запустити MongoDB.
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=your-secure-password
+MANAGER_EMAIL=manager@example.com
 
-4. Запустити сервер:
+MOCK_EMAIL_ENABLED=true
+EMAIL_USER=
+EMAIL_PASSWORD=
 
-    npm run start:dev
+MOCK_PAYMENTS_ENABLED=true
+```
 
-**Запуск через Docker**
+Для JWT використовувати два різні секретні ключі.
 
-У файлі .env вказати адресу MongoDB:
+## Локальний запуск
 
-    MONGO_URI=mongodb://db:27017/autoria-new
+Запустити MongoDB та виконати:
 
-Запустити контейнери:
+```bash
+npm run seed
+npm run start:dev
+```
 
-    docker compose up -d --build
+Компіляція та запуск:
 
-Перевірити контейнери:
+```bash
+npm run build
+npm start
+```
 
-    docker compose ps
+Адреса сервера: http://localhost:3000
 
-Сервер працює за адресою http://localhost:3000.
+## Docker
 
-**Підключення до MongoDB Atlas**
+Для локальної MongoDB у Docker вказати в `.env`:
 
-Проєкт також підтримує підключення до хмарної бази даних MongoDB Atlas. Тестові дані перенесено до бази autoria-new у кластері MongoDB Atlas, розміщеному на AWS.
+```dotenv
+MONGO_URI=mongodb://db:27017/autoria-new
+```
 
-Для підключення необхідно вказати у файлі .env рядок підключення:
+Запуск:
 
-    MONGO_URI=mongodb+srv://username:password@cluster-host/autoria-new?authSource=admin
+```bash
+docker compose up -d --build
+```
 
-Необхідно мати облікові дані користувача бази даних та дозволений IP у налаштуваннях Network Access.
+Перевірка:
 
-Після зміни налаштувань .env необхідно повторно створити контейнер backend:
+```bash
+docker compose ps
+docker compose logs -f app
+```
 
-    docker compose up -d --force-recreate app
+Пересбірка після зміни коду:
 
-При підключенні до MongoDB Atlas сервер продовжує працювати локально через Docker, а дані зберігаються у хмарній базі.
+```bash
+docker compose up -d --build app
+```
 
-## Ролі користувачів
+Після зміни `.env`:
 
-- BUYER – перегляд оголошень та контактів продавців.
-- SELLER – створення та редагування власних оголошень.
-- MANAGER – перевірка та видалення оголошень, блокування та розблокування користувачів.
-- ADMIN – управління марками, моделями, користувачами та створення менеджерів.
+```bash
+docker compose up -d --force-recreate app
+```
 
-При реєстрації можна вибрати роль BUYER або SELLER. За замовчуванням встановлюється SELLER.
+Зупинка:
 
-Типи акаунтів:
+```bash
+docker compose down
+```
 
-- BASIC – одне оголошення, без доступу до статистики.
-- PREMIUM – необмежена кількість оголошень та доступ до статистики.
+Для запуску seed з локального термінала необхідно використовувати доступну з комп'ютера адресу MongoDB, наприклад mongodb://localhost:27017/autoria-new.
+
+Seed потрібно виконати для тієї самої бази даних, яку використовує backend.
+
+## MongoDB Atlas
+
+Для підключення до хмарної бази вказати в `.env`:
+
+```dotenv
+MONGO_URI=mongodb+srv://username:password@cluster-host/autoria-new?authSource=admin
+```
+
+Необхідно налаштувати Database Access та Network Access.
+
+За відсутності JWT-секретів або помилки підключення до MongoDB застосунок завершує роботу.
+
+## Seed
+
+```bash
+npm run seed
+```
+
+Скрипт створює:
+
+- Чотири стандартні ролі з дозволами.
+- Адміністратора з даними ADMIN_EMAIL та ADMIN_PASSWORD.
+- 15 базових автомобільних марок.
+
+Повторний запуск не створює дублікати, не змінює пароль адміністратора та не перезаписує наявні дозволи ролей.
+
+Моделі автомобілів та оголошення створюються окремо через API.
+
+## Ролі та дозволи
+
+| Роль | Можливості |
+|---|---|
+| BUYER | Перегляд оголошень |
+| SELLER | Управління власними оголошеннями |
+| MANAGER | Модерація та блокування користувачів |
+| ADMIN | Управління марками, моделями, користувачами та менеджерами |
+
+Під час реєстрації можна вибрати BUYER або SELLER. За замовчуванням — SELLER.
+
+Ролі та їх дозволи зберігаються в колекції `roles` у MongoDB.
+
+Файл `permissions.config.ts` використовується лише для початкового наповнення бази.
+
+Middleware отримує дозволи ролі через `roleRepository` та перевіряє доступ до маршруту.
+
+Дозволи можна змінювати в MongoDB без зміни коду та перезапуску сервера.
+
+## Типи акаунтів
+
+- BASIC — одне активне оголошення або оголошення, яке потребує перевірки.
+- PREMIUM — необмежена кількість оголошень та доступ до статистики.
+
+Неактивні оголошення не враховуються в обмеженні BASIC.
 
 ## API
 
-Для захищених маршрутів необхідно передавати токен у заголовку Authorization: Bearer accessToken.
+Для захищених маршрутів:
 
-**Auth**
+```http
+Authorization: Bearer accessToken
+```
 
-- POST /api/auth/register – реєстрація.
-- POST /api/auth/login – вхід та отримання токенів.
-- GET /api/auth/me – дані поточного користувача.
-- POST /api/auth/refresh – оновлення токенів (refresh token передається через Authorization).
-- POST /api/auth/logout – вихід.
+### Auth
 
-**Users**
+| Метод | Маршрут |
+|---|---|
+| POST | /api/auth/register |
+| POST | /api/auth/login |
+| GET | /api/auth/me |
+| POST | /api/auth/refresh |
+| POST | /api/auth/logout |
 
-- GET /api/users – список користувачів (ADMIN, MANAGER).
-- PATCH /api/users/:id/block – блокування користувача (ADMIN, MANAGER).
-- PATCH /api/users/:id/unblock – розблокування користувача (ADMIN, MANAGER).
-- POST /api/users/manager – створення менеджера (ADMIN).
-- POST /api/users/premium – придбання PREMIUM (SELLER).
+Для Refresh використовується refresh token.
 
-**Brands & Models**
+### Users
 
-- GET /api/brands – список марок автомобілів.
-- POST /api/brands – створення марки (ADMIN).
-- GET /api/brands/:brandId/models – список моделей марки.
-- POST /api/brands/:brandId/models – створення моделі (ADMIN).
-- POST /api/brands/request-missing – запит на додавання відсутньої марки.
-- POST /api/brands/:brandId/models/request-missing – запит на додавання відсутньої моделі.
+| Метод | Маршрут |
+|---|---|
+| GET | /api/users |
+| PATCH | /api/users/:id/block |
+| POST | /api/users/manager |
+| POST | /api/users/premium |
 
-**Ads**
+Блокування та розблокування виконуються через один маршрут з параметром `isBlocked`.
 
-- GET /api/ads – список активних оголошень.
-- POST /api/ads – створення оголошення (SELLER).
-- GET /api/ads/my – власні оголошення продавця.
-- PATCH /api/ads/:id – редагування власного оголошення.
-- GET /api/ads/:id/view – перегляд оголошення.
-- GET /api/ads/:id/stats – статистика власного оголошення (PREMIUM).
+### Brands & Models
 
-**Manager**
+| Метод | Маршрут |
+|---|---|
+| GET | /api/brands |
+| POST | /api/brands |
+| GET | /api/brands/:brandId/models |
+| POST | /api/brands/:brandId/models |
+| POST | /api/brands/request-missing |
+| POST | /api/brands/:brandId/models/request-missing |
 
-Доступ до маршрутів мають MANAGER та ADMIN.
+### Ads
 
-- GET /api/manager/ads – список усіх оголошень.
-- GET /api/manager/ads/pending – оголошення, які потребують перевірки.
-- PATCH /api/manager/ads/:id/status – зміна статусу оголошення (ACTIVE або INACTIVE).
-- DELETE /api/manager/ads/:id – видалення оголошення.
+| Метод | Маршрут |
+|---|---|
+| GET | /api/ads |
+| POST | /api/ads |
+| GET | /api/ads/my |
+| PATCH | /api/ads/:id |
+| DELETE | /api/ads/:id |
+| GET | /api/ads/:id/view |
+| GET | /api/ads/:id/stats |
+
+### Manager
+
+| Метод | Маршрут |
+|---|---|
+| GET | /api/manager/ads |
+| GET | /api/manager/ads/pending |
+| PATCH | /api/manager/ads/:id/status |
+| DELETE | /api/manager/ads/:id |
 
 ## Основний функціонал
 
-**Авторизація**
+### Авторизація та безпека
 
-Використовуються JWT access та refresh tokens. При оновленні токенів старий refresh token замінюється новим. При logout refresh token видаляється з БД.
+- JWT access та refresh tokens.
+- Хешування паролів через bcrypt.
+- Оновлення та анулювання refresh tokens.
+- Перевірка дозволів, типу акаунта та права власності.
+- Обмеження доступу заблокованих користувачів.
+- Приховування оголошень заблокованих продавців.
 
-При блокуванні користувача його refresh token анулюється, доступ до захищених маршрутів обмежується, а оголошення не відображаються у публічному списку.
+### Оголошення
 
-**Марки та моделі**
+Продавець може створювати, редагувати та видаляти власні оголошення.
 
-Марки та моделі автомобілів зберігаються в MongoDB. Якщо потрібної марки або моделі немає у списку, можна відправити запит адміністрації на email.
+Доступні для редагування назва, опис, марка, модель, область, місто, ціна, валюта та телефон.
 
-**Оголошення та перевірка матів**
+Перевіряється відповідність моделі вибраній марці.
 
-При створенні оголошення продавець вказує назву, опис, марку, модель, область, місто, ціну, валюту та контактний номер телефону.
+### Пагінація, фільтрація та пошук
 
-Назва та опис перевіряються на наявність заборонених слів.
+GET /api/ads підтримує параметри:
+
+- page, limit — пагінація.
+- brandId, modelId — марка та модель.
+- region — регіон.
+- minPrice, maxPrice — ціна в USD.
+- search — пошук за назвою та описом.
+
+За замовчуванням page=1, limit=10. Максимальний limit=100.
+
+Приклад:
+
+```http
+GET /api/ads?page=1&limit=10&search=BMW
+```
+
+### Модерація
 
 Статуси оголошень:
 
-- ACTIVE – активне оголошення.
-- REQUIRES_REVIEW – оголошення потребує виправлення або перевірки.
-- INACTIVE – неактивне оголошення.
+- ACTIVE — активне.
+- REQUIRES_REVIEW — потребує перевірки.
+- INACTIVE — неактивне.
 
-Якщо після трьох спроб виправлення тексту мати залишаються, оголошення стає неактивним і менеджеру надсилається повідомлення на email.
+Назва та опис перевіряються за тестовим словником заборонених слів.
 
-**Конвертація валют**
+Продавець має три спроби виправлення. API повертає повідомлення та кількість доступних спроб.
 
-Підтримуються USD, EUR та UAH. У БД зберігається початкова ціна та валюта, яку вказав продавець.
+Після третьої невдалої спроби оголошення стає неактивним, а менеджер отримує повідомлення.
 
-Для конвертації використовується API ПриватБанку. Курси кешуються на 24 години та оновлюються при наступному запиті після закінчення цього часу.
+Неактивне оголошення не можна самостійно редагувати, але можна видалити.
 
-У відповіді повертаються ціни в трьох валютах, використані курси, джерело та дата отримання курсів.
+### Конвертація валют
 
-**Статистика PREMIUM**
+Підтримуються USD, EUR та UAH.
+
+При створенні оголошення зберігаються початкова ціна, валюта, курси, дата та джерело курсів.
+
+Початкові значення не змінюються при редагуванні.
+
+Актуальні курси отримуються через API ПриватБанку та кешуються на 24 години.
+
+При недоступності API використовуються кешовані або резервні тестові курси.
+
+### Статистика PREMIUM
 
 - Загальна кількість переглядів.
-- Перегляди за сьогодні.
-- Перегляди за останні 7 днів.
-- Перегляди за останні 30 днів.
-- Середня ціна схожих автомобілів у регіоні.
-- Середня ціна схожих автомобілів по країні.
+- Перегляди за день, 7 та 30 днів.
+- Середня ціна схожих автомобілів у регіоні та країні.
 
-**Придбання PREMIUM**
+Перегляди зберігаються як добові лічильники: один запис на оголошення за день (UTC).
 
-Оплата реалізована в тестовому режимі.
+### Email
 
-POST /api/users/premium
+Повідомлення використовуються для запитів відсутніх марок, моделей та модерації оголошень.
 
-    {
-      "simulateSuccess": true
-    }
+Тестовий режим:
 
-Якщо simulateSuccess = true, акаунт змінюється на PREMIUM. Якщо false – оплата не проходить.
+```dotenv
+MOCK_EMAIL_ENABLED=true
+```
 
-Для тестування оплати у файлі .env потрібно встановити MOCK_PAYMENTS_ENABLED=true.
+Повідомлення виводяться в консоль з позначкою [EMAIL MOCK]. SMTP не потрібен.
 
-**Валідація та обробка помилок**
+Реальне надсилання через Nodemailer та Gmail:
 
-Для валідації запитів використовується Joi. Перевірка авторизації, ролей та типів акаунтів виконується через middleware.
+```dotenv
+MOCK_EMAIL_ENABLED=false
+EMAIL_USER=your-email@gmail.com
+EMAIL_PASSWORD=your-app-password
+```
 
-Помилки обробляються через ApiError та глобальний error middleware.
+За відсутності облікових даних використовується тестовий режим.
 
-## Тестування
+Помилки SMTP можуть призвести до помилки запиту. Перевірка TLS не вимикається.
 
-Для перевірки роботи API використовується колекція Postman, яка містить 26 запитів.
+Запити відсутніх марок та моделей повертають 200 OK і не створюють їх автоматично.
 
-Змінна середовища:
+### Придбання PREMIUM
 
-    AUTORIA_HOST=http://localhost:3000
-Для тестування необхідно імпортувати файл autoria-new.postman_collection.json у Postman та створити змінну середовища AUTORIA_HOST.
+У `.env` встановити:
 
-Для захищених маршрутів потрібно виконати Login та вставити отриманий accessToken у поле Bearer Token у вкладці Authorization. Для оновлення токенів у запиті Refresh необхідно використовувати refreshToken.
+```dotenv
+MOCK_PAYMENTS_ENABLED=true
+```
 
-Токени в експортованій колекції не зберігаються. Ідентифікатори марок, моделей, оголошень та користувачів у запитах за потреби необхідно замінити на актуальні.
-Тестові користувачі:
+Запит POST /api/users/premium:
 
-- newuser1@example.com – ADMIN.
-- seller1@example.com – SELLER, PREMIUM.
-- managernew@example.com – MANAGER.
-- blocktest@example.com – SELLER, BASIC.
-- buyer@example.com – BUYER.
+```json
+{
+  "simulateSuccess": true
+}
+```
 
-Тестові користувачі, марки, моделі, оголошення та дані про перегляди перенесено з локальної бази даних до MongoDB Atlas.
+При false оплата не проходить. Реальні платежі не здійснюються.
 
-При запуску з порожньою локальною БД тестові дані автоматично не створюються.
+## Валідація та помилки
 
-Для використання тестових даних MongoDB Atlas необхідно отримати доступ до хмарної бази.
+Валідація виконується через Joi та middleware.
 
-Файл .env з конфіденційними даними не завантажується на GitHub. Для налаштування проєкту використовується файл .env.example.
+Робота з базою даних виконується через repositories.
+
+Помилки обробляються через ApiError та глобальний middleware.
+
+| Код | Призначення |
+|---|---|
+| 200 | Успішне виконання |
+| 201 | Ресурс створено |
+| 400 | Некоректні дані |
+| 401 | Помилка авторизації |
+| 403 | Недостатньо прав |
+| 404 | Ресурс не знайдено |
+| 409 | Конфлікт даних |
+| 500 | Внутрішня помилка |
+
+Дублікати користувачів, марок, моделей, повторне блокування, розблокування та придбання PREMIUM повертають 409.
+
+Перевищення обмеження BASIC повертає 403.
+
+Некоректні ObjectId повертають 400, відсутні ресурси та невідомі маршрути — 404 у форматі JSON.
+
+## Postman
+
+Імпортувати файли з папки postman:
+
+- autoria-new.postman_collection.json
+- local-autoria.postman_environment.json
+
+Вибрати середовище local-autoria.
+
+Змінні:
+
+- AUTORIA_HOST — http://localhost:3000
+- accessToken, refreshToken
+- userId, brandId, modelId, adId
+- managerId, targetUserId
+
+Токени та ID заповнюються скриптами Postman.
+
+Послідовність тестування:
+
+1. Register або Login.
+2. Me.
+3. Get all brands.
+4. Get models by brand.
+5. Create ad.
+6. My ads.
+7. Інші запити відповідно до ролі.
+
+Скрипти вибирають марку BMW та модель 3 SERIES. Якщо модель відсутня, її потрібно створити через ADMIN.
+
+Get all users зберігає ID продавця postman-test@example.com у targetUserId, якщо він існує.
+
+Для порожньої бази виконати seed та створити необхідні тестові дані через API.
+
+## Безпека даних
+
+Файл `.env` не завантажується до GitHub.
+
+Для налаштування використовується `.env.example`.
+
+Експортоване середовище Postman не містить реальних токенів та ID.
+
+Паролі, JWT-секрети та облікові дані MongoDB і Gmail не зберігаються у відкритому репозиторії.

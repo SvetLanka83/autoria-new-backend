@@ -14,7 +14,7 @@ class AuthRepository {
     email: string;
     password: string;
     name: string;
-    role?: UserRole;
+    role?: string;
   }): Promise<IUser> {
     const user = new UserModel({
       email: data.email.toLowerCase(),

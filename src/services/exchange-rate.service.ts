@@ -17,6 +17,16 @@ interface PrivatBankRate {
 // Cache exchange rates for 24 hours.
 const CACHE_DURATION = 24 * 60 * 60 * 1000;
 
+// Timeout for external API requests.
+const REQUEST_TIMEOUT = 5000;
+
+// Test exchange rates used when PrivatBank is unavailable.
+const FALLBACK_RATES: Record<Currency, number> = {
+  [Currency.UAH]: 1,
+  [Currency.USD]: 42,
+  [Currency.EUR]: 45,
+};
+
 class ExchangeRateService {
   private cachedRates: ExchangeRatesResult | null = null;
 
@@ -31,6 +41,9 @@ class ExchangeRateService {
     try {
       const response = await fetch(
         'https://api.privatbank.ua/p24api/pubinfo?exchange&coursid=5',
+        {
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT),
+        },
       );
 
       if (!response.ok) {
@@ -77,12 +90,23 @@ class ExchangeRateService {
 
       return this.cachedRates;
     } catch (error) {
+      console.warn('PrivatBank API is unavailable:', error);
+
       // Use the last available rates if the bank API is unavailable.
       if (this.cachedRates) {
-        return this.cachedRates;
+        return {
+          ...this.cachedRates,
+          source: 'PRIVATBANK_CACHE',
+        };
       }
 
-      throw error;
+      // Use test rates when no cached rates are available.
+      return {
+        base: Currency.UAH,
+        date: new Date(),
+        source: 'FALLBACK_TEST_RATES',
+        rates: { ...FALLBACK_RATES },
+      };
     }
   }
 
